@@ -51,6 +51,8 @@ SIGNATURES: list[Signature] = [
     _sig("ABN-002", AttackType.ABNORMAL, r"/etc/passwd|win\.ini|boot\.ini", 0.9, "Sensitive file access"),
 ]
 
+BEHAVIOUR_RULE_IDS = frozenset({"BF-001", "ABN-SCAN", "ABN-FLOOD"})
+
 LOGIN_PATHS = ("/login", "/signin", "/auth", "/admin/login", "/wp-login.php")
 
 
