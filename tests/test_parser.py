@@ -1,0 +1,41 @@
+import json
+
+from microsoc.parser import parse_line, parse_lines
+
+CLF = (
+    '203.0.113.7 - - [27/Nov/2026:10:15:32 +0530] '
+    '"GET /products?id=1%27%20OR%201%3D1-- HTTP/1.1" 200 512 "-" "sqlmap/1.8"'
+)
+
+
+def test_parses_combined_log_format():
+    event = parse_line(CLF)
+    assert event is not None
+    assert event.src_ip == "203.0.113.7"
+    assert event.method == "GET"
+    assert event.path == "/products"
+    assert event.status == 200
+    assert event.bytes_sent == 512
+    assert event.user_agent == "sqlmap/1.8"
+    assert "' OR 1=1--" in event.payload
+
+
+def test_parses_json_line_with_body():
+    line = json.dumps({
+        "timestamp": "2026-11-27T10:15:32+05:30",
+        "src_ip": "198.51.100.4",
+        "method": "POST",
+        "path": "/login",
+        "body": "username=admin&password=x",
+        "status": 401,
+    })
+    event = parse_line(line)
+    assert event is not None
+    assert event.method == "POST"
+    assert event.status == 401
+    assert "username=admin" in event.payload
+
+
+def test_skips_garbage_and_blank_lines():
+    events = list(parse_lines(["", "not a log line", "{bad json", CLF]))
+    assert len(events) == 1
