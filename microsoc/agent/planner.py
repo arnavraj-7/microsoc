@@ -57,7 +57,7 @@ def playbook_plan(incident: dict, detections: list[dict]) -> ResponsePlan:
 
     actions = [PlannedAction(
         tool="send_alert",
-        args={"severity": sev, "title": f"{label.title()} from {ip}",
+        args={"severity": sev, "title": f"{label[0].upper()}{label[1:]} from {ip}",
               "message": f"{count} detection(s), risk {risk}/100", "incident_id": incident["id"]},
         why="Notify the SOC team of the incident.",
     )]
