@@ -1,0 +1,27 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+  --color-panel: #0f1623;
+  --color-panel-2: #141d2e;
+  --color-edge: #22304a;
+  --color-ink: #dbe4f3;
+  --color-dim: #7f8ea8;
+  --color-sev-critical: #ff4d5e;
+  --color-sev-high: #ff8a3d;
+  --color-sev-medium: #f5c542;
+  --color-sev-low: #4cc3ff;
+  --color-ok: #3ddc97;
+}
+
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: radial-gradient(1200px 600px at 10% -10%, #13203a 0%, #090d15 55%) fixed;
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+}
+
+@keyframes flash { from { background: rgba(255, 77, 94, 0.25); } to { background: transparent; } }
+.flash { animation: flash 1.2s ease-out; }
