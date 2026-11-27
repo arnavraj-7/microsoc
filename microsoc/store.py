@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS incidents (
     severity TEXT NOT NULL DEFAULT 'low', risk_score INTEGER NOT NULL DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'open',
     detection_count INTEGER NOT NULL DEFAULT 0, max_confidence REAL NOT NULL DEFAULT 0,
-    summary TEXT, reasoning TEXT
+    summary TEXT, reasoning TEXT, agent_thread TEXT
 );
 CREATE TABLE IF NOT EXISTS actions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
