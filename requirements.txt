@@ -1,3 +1,6 @@
 flask>=3.0
 requests>=2.31
 pytest>=8.0
+numpy>=2.0
+# CPU build is enough: pip install torch --index-url https://download.pytorch.org/whl/cpu
+torch>=2.5
