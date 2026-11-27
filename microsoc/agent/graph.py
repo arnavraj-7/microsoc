@@ -139,7 +139,9 @@ class ResponseAgent:
         self._threads[incident_id] = thread_id
         self.store.update_incident(incident_id, agent_thread=thread_id)
         self.store.audit("agent", "run_started", incident_id, thread_id=thread_id)
-        return await self.graph.ainvoke({"incident_id": incident_id}, self._config(thread_id))
+        # durability="sync": persist every step before moving on, so an approval that
+        # arrives milliseconds after the pause resumes from the right checkpoint.
+        return await self.graph.ainvoke({"incident_id": incident_id}, self._config(thread_id), durability="sync")
 
     def decide(self, action_id: int, approve: bool, analyst: str, note: str = "") -> dict:
         """Record an analyst decision. Returns the action; does not resume the graph."""
@@ -160,4 +162,4 @@ class ResponseAgent:
         thread_id = self._threads.get(incident_id) or (inc or {}).get("agent_thread")
         if not thread_id:
             raise ValueError(f"no paused run for incident {incident_id}")
-        return await self.graph.ainvoke(Command(resume=True), self._config(thread_id))
+        return await self.graph.ainvoke(Command(resume=True), self._config(thread_id), durability="sync")
