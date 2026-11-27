@@ -11,12 +11,13 @@ venv/
 .env.*
 
 # Data, models and runtime state (too large / generated)
-data/raw/
-data/processed/
+data/
 models/*.pt
 *.db
+*.db-wal
+*.db-shm
 *.sqlite
-logs/*.log
+logs/
 
 # Submission documents (kept out of the repo)
 abstract/
