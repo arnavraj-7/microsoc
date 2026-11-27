@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+
+# Secrets
+.env
+.env.*
+
+# Data, models and runtime state (too large / generated)
+data/raw/
+data/processed/
+models/*.pt
+*.db
+*.sqlite
+logs/*.log
+
+# Submission documents (kept out of the repo)
+abstract/
+
+# Frontend
+node_modules/
+dashboard/dist/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
