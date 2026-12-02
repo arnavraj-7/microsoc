@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import torch
@@ -18,6 +18,7 @@ class Prediction:
     confidence: float
     probs: dict[str, float]
     focus: str  # the stretch of the payload the model attended to most
+    attention: list[float] = field(default_factory=list, repr=False)  # per character, sums to 1
 
 
 class PayloadClassifier:
@@ -56,6 +57,7 @@ class PayloadClassifier:
                 confidence=p[idx],
                 probs=dict(zip(self.labels, p)),
                 focus=self._focus(text, w),
+                attention=[round(a, 5) for a in w[:min(len(text), MAX_LEN)]],
             ))
         return results
 

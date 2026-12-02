@@ -13,6 +13,17 @@ from urllib.parse import quote
 
 PATHS = ["/", "/products", "/product", "/search", "/cart", "/checkout", "/login", "/profile",
          "/orders", "/api/items", "/blog/post", "/contact", "/category", "/reviews"]
+# Plain page loads without parameters. Without these the model (trained mostly on CSIC's
+# site) would treat any page it has never seen, like "/" or "/health", as abnormal.
+PAGES = PATHS + ["/health", "/about", "/help", "/faq", "/account", "/account/settings", "/wishlist", "/offers",
+                 "/track-order", "/logout", "/register", "/terms", "/privacy", "/careers", "/stores"]
+STATIC = ["/static/css/main.css", "/static/js/app.js", "/static/js/vendor.min.js", "/images/banner.jpg",
+          "/images/products/12.png", "/favicon.ico", "/fonts/inter.woff2", "/robots.txt", "/sitemap.xml",
+          "/manifest.json", "/assets/logo.svg", "/static/img/hero@2x.webp"]
+SECTIONS = ["products", "orders", "api/items", "api/v1/products", "blog", "category", "reviews", "users", "deals"]
+PROBES = ["/.env", "/.git/config", "/wp-config.php.bak", "/backup.sql", "/server-status", "/phpinfo.php",
+          "/admin/config.php.old", "/.aws/credentials", "/db.sqlite3", "/WEB-INF/web.xml", "/.htpasswd",
+          "/index.php.swp", "/config.yml~", "/.DS_Store", "/cgi-bin/test.cgi"]
 WORDS = ["laptop", "phone", "shoes", "red", "cotton", "kurta", "headphones", "book", "watch",
          "bag", "o'brien", "rahul", "priya", "delhi", "mumbai", "gift", "sale", "new arrivals"]
 PARAMS = ["id", "q", "page", "sort", "category", "user", "ref", "lang", "size", "color", "item"]
@@ -49,13 +60,30 @@ def _value(rng: random.Random) -> str:
 
 def _mutate(payload: str, rng: random.Random) -> str:
     """Random evasion tricks: case mixing, whitespace swaps, URL-encoding."""
-    if rng.random() < 0.3:
+    if rng.random() < 0.45:
         payload = "".join(c.upper() if rng.random() < 0.5 else c for c in payload)
-    if rng.random() < 0.2:
+    if rng.random() < 0.3:
         payload = payload.replace(" ", rng.choice(["/**/", "+", "%20", "\t"]))
     if rng.random() < 0.15:
         payload = quote(payload, safe="")
     return payload
+
+
+def _slug(rng: random.Random) -> str:
+    return rng.choice(WORDS).replace(" ", "-").replace("'", "")
+
+
+def _bare(rng: random.Random) -> str:
+    """A normal request with no parameters: page, static file, REST-style id or slug path."""
+    r = rng.random()
+    if r < 0.25:
+        return rng.choice(STATIC)
+    if r < 0.55:
+        return rng.choice(PAGES)
+    if r < 0.8:
+        tail = str(rng.randint(1, 99999)) if rng.random() < 0.5 else _slug(rng)
+        return f"/{rng.choice(SECTIONS)}/{tail}"
+    return "/" + "/".join(_slug(rng) for _ in range(rng.randint(1, 3)))
 
 
 def _request(rng: random.Random, inject: str | None = None) -> str:
@@ -77,9 +105,12 @@ def generate(n: int = 20000, seed: int = 7) -> list[tuple[str, str]]:
     for _ in range(n):
         r = rng.random()
         if r < 0.55:
-            data.append((_request(rng), "normal"))
+            data.append((_bare(rng) if rng.random() < 0.4 else _request(rng), "normal"))
             continue
         label, templates = (("sqli", SQLI) if r < 0.72 else ("xss", XSS) if r < 0.88 else ("abnormal", ABNORMAL))
+        if label == "abnormal" and rng.random() < 0.35:  # probing for sensitive files
+            data.append((rng.choice(PROBES), label))
+            continue
         attack = rng.choice(templates).format(v=_value(rng))
         data.append((_request(rng, _mutate(attack, rng)), label))
     return data

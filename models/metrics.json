@@ -1,0 +1,63 @@
+{
+  "dataset": "HTTP DATASET CSIC 2010, held-out split (normalTrafficTest + 30% of anomalousTrafficTest)",
+  "test_requests": 43520,
+  "test_anomalous": 7520,
+  "csic": {
+    "rules_only": {
+      "accuracy": 0.8437959558823529,
+      "precision": 0.9972451790633609,
+      "recall": 0.09627659574468085,
+      "f1": 0.17560029105020616,
+      "false_positive_rate": 5.555555555555556e-05,
+      "tp": 724,
+      "fp": 2,
+      "fn": 6796,
+      "tn": 35998
+    },
+    "tfidf_logreg": {
+      "accuracy": 0.9804457720588236,
+      "precision": 0.9309810003877472,
+      "recall": 0.957845744680851,
+      "f1": 0.9442223241790654,
+      "false_positive_rate": 0.014833333333333334,
+      "tp": 7203,
+      "fp": 534,
+      "fn": 317,
+      "tn": 35466
+    },
+    "bilstm": {
+      "accuracy": 0.9842141544117647,
+      "precision": 0.9490077539755553,
+      "recall": 0.9602393617021276,
+      "f1": 0.9545905215149713,
+      "false_positive_rate": 0.010777777777777778,
+      "tp": 7221,
+      "fp": 388,
+      "fn": 299,
+      "tn": 35612
+    },
+    "hybrid": {
+      "accuracy": 0.9869255514705882,
+      "precision": 0.9801077496891836,
+      "recall": 0.9434840425531915,
+      "f1": 0.9614472525238837,
+      "false_positive_rate": 0.004,
+      "tp": 7095,
+      "fp": 144,
+      "fn": 425,
+      "tn": 35856
+    }
+  },
+  "obfuscated_detection_rate": {
+    "rules_only": 0.718,
+    "tfidf_logreg": 1.0,
+    "bilstm": 1.0,
+    "hybrid": 1.0
+  },
+  "seconds": {
+    "rules_only": 0.4751686000963673,
+    "tfidf_train_and_predict": 8.761872900067829,
+    "bilstm_and_hybrid": 11.758975500008091
+  },
+  "generated_at": "2026-12-02T08:58:44+00:00"
+}

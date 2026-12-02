@@ -9,10 +9,13 @@ venv/
 # Secrets
 .env
 .env.*
+!.env.example
 
 # Data, models and runtime state (too large / generated)
 data/
 models/*.pt
+!models/payload_lstm.pt
+!models/session_lstm.pt
 *.db
 *.db-wal
 *.db-shm
