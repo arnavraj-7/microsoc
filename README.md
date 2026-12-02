@@ -53,7 +53,7 @@ The session LSTM catches low-and-slow brute force (one try every 4-12 s) that th
 | MCP tools | `microsoc/mcp_server.py` | `block_ip`, `unblock_ip`, `rate_limit`, `remove_rate_limit`, `send_alert`, `check_ip_status`, `ip_reputation`, `ip_history`, `get_incident`, `create_incident_report` |
 | Copilot | `microsoc/copilot.py` | Plain-English questions answered from MicroSOC data (LLM function calling, offline fallback) |
 | API | `microsoc/api/app.py` | REST + WebSocket for the dashboard |
-| Dashboard | `dashboard/` | React + Tailwind + Recharts + react-force-graph + Leaflet: overview, threat intel, copilot, plugin tabs |
+| Dashboard | `dashboard/` | React + Tailwind + shadcn/ui: light and dark mode, React Flow response pipeline, Recharts graphs, react-force-graph, Leaflet |
 | Demo app | `demo_app/app.py` | Shop app that produces logs and enforces the simulated firewall (403 / 429) |
 
 ### The six Rogue Protocols
