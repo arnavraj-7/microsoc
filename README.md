@@ -113,6 +113,7 @@ Optional environment variables (put them in `.env` and start the backend with `-
 | `MICROSOC_PROTECTED_IPS` | `127.0.0.1,::1` | IPs the tools refuse to block |
 | `MICROSOC_DEMO_APP_URL` | `http://127.0.0.1:5000` | Where the verifier sends live block probes |
 | `DEMO_APP_PORT` | `5000` | Demo app port |
+| `TELEGRAM_BOT_TOKEN` | unset | Telegram bot for approvals (with `TELEGRAM_CHAT_ID`) |
 
 ### CSIC 2010 dataset
 
@@ -149,6 +150,18 @@ Optional features live in their own files and are picked up automatically:
   `feature = { id, tab: 'Name', Component }` (own tab) or `{ id, slot: 'incident', Component }`
   (inside the incident panel).
 
+## Extra features (plugins)
+
+| Feature | Files | What it does |
+|---|---|---|
+| Attack simulator | `microsoc/plugins/simulator.py`, `features/AttackSimulator.jsx` | One-click scenarios (SQLi, XSS, brute force, low-and-slow, scan, distributed campaign) sent to the demo app |
+| Timeline replay | `features/TimelineReplay.jsx` | Plays back an incident's audit trail step by step |
+| Threat map | `microsoc/plugins/geoip.py`, `features/ThreatMap.jsx` | Attacker locations on a Leaflet map (MaxMind GeoLite2 if present, else ip-api.com; fixed demo cities for test ranges) |
+| Honeypot | `demo_app/plugins/honeypot.py`, `microsoc/plugins/honeypot.py`, `features/HoneypotPanel.jsx` | Fake `/admin`, `/wp-login.php`, `/phpmyadmin`, `/.env`, `/backup.zip`; rule HP-001 flags anyone who touches them; attacker profiles |
+| Telegram approvals | `microsoc/plugins/telegram.py` | Approve / reject blocks from a phone (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`) |
+| MITRE ATT&CK | `microsoc/plugins/mitre.py`, `features/MitreAttack.jsx` | Technique badges on every incident and a coverage matrix tab |
+| PDF reports | `microsoc/plugins/report_pdf.py`, `features/Reports.jsx` | Incident reports following NIST SP 800-61 (`GET /api/reports/{id}.pdf`) |
+
 ## Tests
 
 ```bash
@@ -167,4 +180,5 @@ pytest
 - [x] Trained and evaluated on CSIC 2010 against a TF-IDF baseline
 - [x] All six Rogue Protocols
 - [x] SOC Copilot
-- [ ] Extra features as plugins (attack simulator UI, GeoIP map, timeline replay, Telegram approvals, honeypot, MITRE ATT&CK mapping, PDF reports, Docker)
+- [x] Extra features as plugins: attack simulator, threat map, timeline replay, Telegram approvals, honeypot, MITRE ATT&CK mapping, PDF reports
+- [ ] Docker
