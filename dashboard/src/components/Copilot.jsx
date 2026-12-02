@@ -1,4 +1,6 @@
 import { useRef, useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { api } from '../api'
 import { Panel } from './ui'
 
@@ -33,7 +35,7 @@ export default function Copilot() {
   }
 
   return (
-    <Panel title="SOC Copilot" right={<span className="text-[11px] text-dim">read-only · answers from MicroSOC data</span>}>
+    <Panel title="SOC Copilot" right={<span className="text-xs text-dim">Read-only, answers from MicroSOC data</span>}>
       <div className="space-y-4">
         <div className="space-y-3 max-h-[60vh] overflow-auto pr-1">
           {messages.length === 0 && (
@@ -49,12 +51,12 @@ export default function Copilot() {
           {messages.map((m, i) => (
             <div key={i} className={m.role === 'you' ? 'text-right' : ''}>
               <div className={`inline-block max-w-[85%] rounded-xl px-3 py-2 text-sm whitespace-pre-wrap text-left ${m.role === 'you'
-                ? 'bg-sev-low/15 border border-sev-low/30' : 'bg-panel-2 border border-edge'}`}>
+                ? 'bg-primary text-primary-foreground' : 'bg-panel-2 border border-edge'}`}>
                 {m.text}
               </div>
               {m.mode && (
-                <div className="text-[10px] text-dim mt-0.5">
-                  {m.mode}{m.tools?.length ? ` · ${m.tools.map((t) => t.tool).join(', ')}` : ''}
+                <div className="text-xs text-dim mt-0.5">
+                  {m.mode}{m.tools?.length ? `, used ${m.tools.map((t) => t.tool).join(', ')}` : ''}
                 </div>
               )}
             </div>
@@ -63,11 +65,8 @@ export default function Copilot() {
           <div ref={end} />
         </div>
         <form onSubmit={(e) => { e.preventDefault(); ask(text) }} className="flex gap-2">
-          <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Ask the copilot…"
-            className="flex-1 rounded-md border border-edge bg-panel px-3 py-2 text-sm outline-none focus:border-sev-low" />
-          <button disabled={busy} className="rounded-md bg-sev-low/20 border border-sev-low/40 px-4 text-sm hover:bg-sev-low/30 disabled:opacity-50">
-            Ask
-          </button>
+          <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Ask the copilot…" aria-label="Question" />
+          <Button disabled={busy}>Ask</Button>
         </form>
       </div>
     </Panel>

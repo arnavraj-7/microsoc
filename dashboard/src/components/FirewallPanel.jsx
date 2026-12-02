@@ -5,19 +5,19 @@ export default function FirewallPanel({ firewall, alerts }) {
   const blocked = firewall?.blocked || []
   const limits = firewall?.rate_limits || []
   return (
-    <div className="grid gap-3">
+    <div className="grid gap-4">
       <Panel title="Simulated firewall">
         {blocked.length + limits.length === 0 ? <Empty>No active rules.</Empty> : (
           <ul className="space-y-1.5 text-xs">
             {blocked.map((b) => (
               <li key={`b-${b.ip}`} className="flex justify-between gap-2">
-                <span className="font-mono"><span className="text-sev-critical font-semibold">BLOCK</span> {b.ip}</span>
-                <span className="text-dim truncate">{b.reason}{b.expires_at && ` · until ${time(b.expires_at)}`}</span>
+                <span className="font-mono"><span className="text-sev-critical font-semibold">Block</span> {b.ip}</span>
+                <span className="text-dim truncate">{b.reason}{b.expires_at && `, until ${time(b.expires_at)}`}</span>
               </li>
             ))}
             {limits.map((r) => (
               <li key={`r-${r.ip}`} className="flex justify-between gap-2">
-                <span className="font-mono"><span className="text-sev-medium font-semibold">LIMIT</span> {r.ip}</span>
+                <span className="font-mono"><span className="text-sev-medium font-semibold">Limit</span> {r.ip}</span>
                 <span className="text-dim">{r.requests_per_minute} req/min</span>
               </li>
             ))}
@@ -33,7 +33,7 @@ export default function FirewallPanel({ firewall, alerts }) {
                   <SeverityBadge severity={a.severity} />
                   <span className="font-medium truncate">{a.title}</span>
                 </div>
-                <div className="text-dim mt-0.5">{time(a.ts)} · {a.message}</div>
+                <div className="text-dim mt-0.5">{time(a.ts)}: {a.message}</div>
               </li>
             ))}
           </ul>

@@ -1,28 +1,29 @@
+import { Badge } from '@/components/ui/badge'
 import ActionButtons from './ActionButtons'
 import { Empty, Panel } from './ui'
+
+const TOOL_LABEL = { block_ip: 'Block IP', rate_limit: 'Rate limit' }
 
 export default function ApprovalQueue({ pending, analyst, onDone, onSelect }) {
   return (
     <Panel
-      title="Human approval queue"
-      right={pending.length > 0 && <span className="text-xs font-semibold text-sev-critical">{pending.length} pending</span>}
+      title="Waiting for your approval"
+      right={pending.length > 0 && <Badge variant="destructive">{pending.length}</Badge>}
     >
       {pending.length === 0 ? (
         <Empty>No actions waiting for approval.</Empty>
       ) : (
         <ul className="space-y-3">
           {pending.map((a) => (
-            <li key={a.id} className="rounded-lg border border-sev-high/40 bg-sev-high/5 p-3">
-              <div className="flex items-center justify-between gap-3">
-                <button onClick={() => onSelect(a.incident_id)} className="text-left">
-                  <div className="font-mono text-sm">
-                    {a.tool}({Object.entries(a.args).map(([k, v]) => `${k}=${v}`).join(', ')})
-                  </div>
-                  <div className="text-xs text-dim">incident #{a.incident_id}</div>
+            <li key={a.id} className="rounded-lg border border-sev-high/40 bg-sev-high/5 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <button onClick={() => onSelect(a.incident_id)} className="min-w-0 text-left">
+                  <div className="font-semibold">{TOOL_LABEL[a.tool] || a.tool} <span className="font-mono text-sm font-normal">{a.args.ip}</span></div>
+                  <div className="text-xs text-dim underline underline-offset-2">Incident #{a.incident_id}</div>
                 </button>
                 <ActionButtons action={a} analyst={analyst} onDone={onDone} />
               </div>
-              <p className="mt-2 text-xs text-ink/80"><span className="text-dim">Agent reasoning:</span> {a.reasoning}</p>
+              <p className="mt-2 text-sm">{a.reasoning}</p>
             </li>
           ))}
         </ul>
