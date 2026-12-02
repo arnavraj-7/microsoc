@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { time } from '../api'
 import { Empty, Panel } from '../components/ui'
 
@@ -9,33 +10,33 @@ function HoneypotPanel({ refreshKey, openIncident }) {
   }, [refreshKey])
 
   return (
-    <Panel title="Honeypot" right={<span className="text-[11px] text-dim">trap pages: /admin, /wp-login.php, /phpmyadmin, /.env, /backup.zip</span>}>
+    <Panel title="Honeypot" right={<span className="text-xs text-dim">Trap pages: /admin, /wp-login.php, /phpmyadmin, /.env, /backup.zip</span>}>
       {!profiles ? <Empty>Loading…</Empty> : profiles.length === 0 ? (
         <Empty>Nobody has touched a trap yet. Try opening http://127.0.0.1:5000/admin.</Empty>
       ) : (
-        <table className="w-full text-sm">
-          <thead className="text-dim text-xs text-left">
-            <tr><th className="py-1.5">Attacker</th><th>Hits</th><th>Traps touched</th><th>Usernames tried</th><th>Last seen</th><th /></tr>
-          </thead>
-          <tbody>
+        <Table>
+          <TableHeader>
+            <TableRow><TableHead>Attacker</TableHead><TableHead>Hits</TableHead><TableHead>Traps touched</TableHead><TableHead>Usernames tried</TableHead><TableHead>Last seen</TableHead><TableHead /></TableRow>
+          </TableHeader>
+          <TableBody>
             {profiles.map((p) => (
-              <tr key={p.ip} className="border-t border-edge/50">
-                <td className="py-1.5 font-mono">{p.ip}</td>
-                <td className="tabular-nums">{p.hits}</td>
-                <td className="font-mono text-xs">{p.paths.join(', ')}</td>
-                <td className="font-mono text-xs">{p.usernames.join(', ') || '-'}</td>
-                <td className="text-dim tabular-nums">{time(p.last_seen)}</td>
-                <td>
+              <TableRow key={p.ip}>
+                <TableCell className="font-mono">{p.ip}</TableCell>
+                <TableCell className="tabular-nums">{p.hits}</TableCell>
+                <TableCell className="font-mono text-xs">{p.paths.join(', ')}</TableCell>
+                <TableCell className="font-mono text-xs">{p.usernames.join(', ') || '-'}</TableCell>
+                <TableCell className="text-dim tabular-nums">{time(p.last_seen)}</TableCell>
+                <TableCell>
                   {p.incident_id && (
                     <button onClick={() => openIncident(p.incident_id)} className="text-xs underline text-dim hover:text-ink">
                       incident #{p.incident_id}
                     </button>
                   )}
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       )}
     </Panel>
   )

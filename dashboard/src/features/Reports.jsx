@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { api, ATTACK_LABEL, time } from '../api'
 import { Empty, Panel, SeverityBadge, Status } from '../components/ui'
 
@@ -9,29 +10,29 @@ function Reports({ refreshKey }) {
   }, [refreshKey])
 
   return (
-    <Panel title="Incident reports" right={<span className="text-[11px] text-dim">PDF, NIST SP 800-61 structure</span>}>
+    <Panel title="Incident reports" right={<span className="text-xs text-dim">PDF, NIST SP 800-61 structure</span>}>
       {!incidents ? <Empty>Loading…</Empty> : incidents.length === 0 ? <Empty>No incidents yet.</Empty> : (
-        <table className="w-full text-sm">
-          <thead className="text-dim text-xs text-left">
-            <tr><th className="py-1.5">#</th><th>Attack</th><th>Source</th><th>Severity</th><th>Status</th><th>Updated</th><th /></tr>
-          </thead>
-          <tbody>
+        <Table>
+          <TableHeader>
+            <TableRow><TableHead>#</TableHead><TableHead>Attack</TableHead><TableHead>Source</TableHead><TableHead>Severity</TableHead><TableHead>Status</TableHead><TableHead>Updated</TableHead><TableHead /></TableRow>
+          </TableHeader>
+          <TableBody>
             {incidents.map((inc) => (
-              <tr key={inc.id} className="border-t border-edge/50">
-                <td className="py-1.5 tabular-nums">{inc.id}</td>
-                <td>{ATTACK_LABEL[inc.attack_type] || inc.attack_type}</td>
-                <td className="font-mono">{inc.src_ip}</td>
-                <td><SeverityBadge severity={inc.severity} /></td>
-                <td><Status value={inc.status} /></td>
-                <td className="text-dim tabular-nums">{time(inc.updated_at)}</td>
-                <td className="text-right">
+              <TableRow key={inc.id}>
+                <TableCell className="tabular-nums">{inc.id}</TableCell>
+                <TableCell>{ATTACK_LABEL[inc.attack_type] || inc.attack_type}</TableCell>
+                <TableCell className="font-mono">{inc.src_ip}</TableCell>
+                <TableCell><SeverityBadge severity={inc.severity} /></TableCell>
+                <TableCell><Status value={inc.status} /></TableCell>
+                <TableCell className="text-dim tabular-nums">{time(inc.updated_at)}</TableCell>
+                <TableCell className="text-right">
                   <a href={`/api/reports/${inc.id}.pdf`} target="_blank" rel="noreferrer"
                     className="text-xs rounded-md border border-edge px-2.5 py-1 hover:bg-panel-2">PDF</a>
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       )}
     </Panel>
   )
