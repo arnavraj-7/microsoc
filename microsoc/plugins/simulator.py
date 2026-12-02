@@ -36,9 +36,23 @@ def _sqli():
     return [(ip, "GET", "/products", {"id": p}, None, 0.3) for p in payloads]
 
 
+def _xss():
+    ip = "198.51.100.7"
+    payloads = ["<script>alert(document.cookie)</script>", "<img src=x onerror=alert(1)>",
+                "<dEtAiLs open oNtOgGlE=prompt(1)>"]
+    return [(ip, "GET", "/search", {"q": p}, None, 0.3) for p in payloads]
+
+
+def _brute_force():
+    ip = "198.51.100.23"
+    return [(ip, "POST", "/login", {}, {"username": "admin", "password": f"guess{i}"}, 0.1) for i in range(15)]
+
+
 SCENARIOS = {
     "normal": ("Normal shoppers browsing (should raise nothing)", _normal),
     "sqli": ("SQL injection, including an obfuscated payload", _sqli),
+    "xss": ("Cross-site scripting attempts", _xss),
+    "brute_force": ("Fast password guessing on /login", _brute_force),
 }
 
 running: dict[str, asyncio.Task] = {}
