@@ -1,24 +1,11 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { ATTACK_LABEL } from '../api'
 import { Empty, Panel } from '../components/ui'
 
-const W = 720
-const H = 360
-// Equirectangular projection: longitude -> x, latitude -> y.
-const project = (lat, lon) => [((lon + 180) / 360) * W, ((90 - lat) / 180) * H]
-
-function Tooltip({ point }) {
-  const [x, y] = project(point.lat, point.lon)
-  return (
-    <text x={Math.min(x + 10, W - 260)} y={Math.max(y - 10, 14)} fill="#dbe4f3" fontSize="12">
-      {point.ip} · {point.city}, {point.country} · {point.incidents} incident(s)
-    </text>
-  )
-}
+const LeafletMap = lazy(() => import('../components/LeafletMap'))
 
 function ThreatMap({ refreshKey }) {
   const [points, setPoints] = useState(null)
-  const [hover, setHover] = useState(null)
 
   useEffect(() => {
     fetch('/api/geo').then((r) => r.json()).then(setPoints).catch(() => setPoints([]))
@@ -32,27 +19,7 @@ function ThreatMap({ refreshKey }) {
   return (
     <div className="grid gap-4 xl:grid-cols-[2fr_1fr]">
       <Panel title="Threat map" right={<span className="text-[11px] text-dim">private / test IPs are placed at demo locations</span>}>
-        <svg viewBox={`0 0 ${W} ${H}`} className="w-full rounded-lg bg-black/30">
-          {[-60, -30, 0, 30, 60].map((lat) => {
-            const y = project(lat, 0)[1]
-            return <line key={lat} x1={0} x2={W} y1={y} y2={y} stroke="#22304a" />
-          })}
-          {[-120, -60, 0, 60, 120].map((lon) => {
-            const x = project(0, lon)[0]
-            return <line key={lon} y1={0} y2={H} x1={x} x2={x} stroke="#22304a" />
-          })}
-          {points.map((p) => {
-            const [x, y] = project(p.lat, p.lon)
-            const r = 4 + Math.min(p.incidents, 10) * 1.5
-            return (
-              <g key={p.ip} onMouseEnter={() => setHover(p)} onMouseLeave={() => setHover(null)}>
-                <circle cx={x} cy={y} r={r} fill="#ff4d5e" fillOpacity={0.25 + p.max_risk / 200} stroke="#ff4d5e" />
-                <circle cx={x} cy={y} r={2} fill="#fff" />
-              </g>
-            )
-          })}
-          {hover && <Tooltip point={hover} />}
-        </svg>
+        <Suspense fallback={<Empty>Loading…</Empty>}><LeafletMap points={points} /></Suspense>
       </Panel>
       <Panel title="Top source countries">
         {byCountry.length === 0 ? <Empty>No attacks yet.</Empty> : (

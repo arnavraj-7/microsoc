@@ -2,7 +2,10 @@
 
     GET /api/geo    one entry per attacking IP: location, incident count, attack types
 
-Public IPs are looked up with the free ip-api.com batch endpoint (no key needed) and cached.
+Public IPs are looked up in a local **MaxMind GeoLite2 City** database if one is present
+(``MICROSOC_GEOLITE_DB``, default ``data/GeoLite2-City.mmdb``). It is a free download with a
+MaxMind account and keeps attacker IPs on this machine. IPs it does not know, or all of them if
+there is no database, go to the free ip-api.com batch endpoint. Results are cached.
 Private and documentation ranges (10.x, 192.0.2.x, 198.51.100.x, 203.0.113.x, ...) have no
 real location, so they get a fixed demo location and ``"demo": true``.
 """
@@ -11,12 +14,17 @@ from __future__ import annotations
 
 import hashlib
 import ipaddress
+import logging
+import os
+from functools import lru_cache
+from pathlib import Path
 
 import httpx
 from fastapi import APIRouter, Request
 
 from microsoc import plugin_api
 
+log = logging.getLogger(__name__)
 router = APIRouter(tags=["geoip"])
 
 DEMO_CITIES = [
@@ -44,8 +52,44 @@ def is_public(ip: str) -> bool:
         return False
 
 
+@lru_cache(maxsize=4)
+def _reader(path: str):
+    if not Path(path).is_file():
+        return None
+    try:
+        import geoip2.database
+
+        return geoip2.database.Reader(path)
+    except Exception as exc:  # package missing or not a valid database
+        log.warning("GeoLite2 database %s not usable: %s", path, exc)
+        return None
+
+
+def maxmind_location(ip: str) -> dict | None:
+    reader = _reader(os.environ.get("MICROSOC_GEOLITE_DB", "data/GeoLite2-City.mmdb"))
+    if reader is None:
+        return None
+    from geoip2.errors import AddressNotFoundError
+
+    try:
+        hit = reader.city(ip)
+    except AddressNotFoundError:
+        return None
+    if hit.location.latitude is None or hit.location.longitude is None:
+        return None
+    return {"city": hit.city.name or "Unknown city", "country": hit.country.name or "Unknown",
+            "lat": hit.location.latitude, "lon": hit.location.longitude, "demo": False}
+
+
 async def locate(ips: list[str]) -> dict[str, dict]:
-    todo = [ip for ip in ips if ip not in _cache and is_public(ip)]
+    todo = []
+    for ip in ips:
+        if ip in _cache or not is_public(ip):
+            continue
+        if hit := maxmind_location(ip):
+            _cache[ip] = hit
+        else:
+            todo.append(ip)
     if todo:
         try:
             async with httpx.AsyncClient(timeout=5) as client:

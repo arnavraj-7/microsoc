@@ -13,6 +13,7 @@ langgraph-checkpoint-sqlite>=2.0
 aiosqlite>=0.20
 langchain-groq>=0.3
 langchain-google-genai>=4.0
+geoip2>=4.8
 pytest>=8.0
 fastapi>=0.115
 uvicorn[standard]>=0.30

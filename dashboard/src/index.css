@@ -25,3 +25,6 @@ body {
 
 @keyframes flash { from { background: rgba(255, 77, 94, 0.25); } to { background: transparent; } }
 .flash { animation: flash 1.2s ease-out; }
+
+/* Dark OpenStreetMap tiles */
+.dark-map .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.9) saturate(0.4); }
