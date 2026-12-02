@@ -1,5 +1,9 @@
+import { Pause, Play } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { Slider } from '@/components/ui/slider'
 import { time } from '../api'
+import { SectionTitle } from '../components/ui'
 
 // Inside an incident: replay its audit trail step by step, like a recording of the response.
 function TimelineReplay({ incident }) {
@@ -35,23 +39,23 @@ function TimelineReplay({ incident }) {
   }
   return (
     <div>
-      <h3 className="text-[11px] uppercase tracking-widest text-dim mb-2">Replay</h3>
-      <div className="flex items-center gap-2">
-        <button onClick={toggle} className="text-xs rounded-md border border-edge px-2.5 py-1 hover:bg-panel-2 w-16">
-          {playing ? 'Pause' : 'Play'}
-        </button>
-        <input type="range" min={-1} max={steps.length - 1} value={pos}
-          onChange={(e) => { setPlaying(false); setPos(Number(e.target.value)) }} className="flex-1" />
-        <span className="text-[11px] text-dim tabular-nums w-14 text-right">{pos + 1}/{steps.length}</span>
+      <SectionTitle>Replay</SectionTitle>
+      <div className="flex items-center gap-3">
+        <Button size="sm" variant="outline" onClick={toggle} className="w-20">
+          {playing ? <><Pause /> Pause</> : <><Play /> Play</>}
+        </Button>
+        <Slider aria-label="Replay position" min={-1} max={steps.length - 1} value={[pos]}
+          onValueChange={([v]) => { setPlaying(false); setPos(v) }} className="flex-1" />
+        <span className="w-12 text-right text-xs text-dim tabular-nums">{pos + 1}/{steps.length}</span>
       </div>
-      <div className="mt-2 rounded-lg bg-panel-2 p-2.5 text-xs min-h-12">
+      <div className="mt-2 min-h-12 rounded-lg bg-panel-2 p-3 text-xs">
         {current ? (
           <>
             <span className="text-dim tabular-nums">
-              +{((new Date(current.ts).getTime() - start) / 1000).toFixed(1)}s · {time(current.ts)}
+              +{((new Date(current.ts).getTime() - start) / 1000).toFixed(1)}s, {time(current.ts)}
             </span>{' '}
             <b>{current.actor.replaceAll('_', ' ')}</b> {current.event.replaceAll('_', ' ')}
-            {current.details?.note && <p className="text-dim mt-1">{current.details.note}</p>}
+            {current.details?.note && <p className="mt-1 text-dim">{current.details.note}</p>}
           </>
         ) : <span className="text-dim">Press play to watch how this incident was handled.</span>}
       </div>
