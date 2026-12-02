@@ -48,11 +48,25 @@ def _brute_force():
     return [(ip, "POST", "/login", {}, {"username": "admin", "password": f"guess{i}"}, 0.1) for i in range(15)]
 
 
+def _low_and_slow():
+    ip = "192.0.2.77"
+    return [(ip, "POST", "/login", {}, {"username": "priya", "password": f"pw{i}"}, random.uniform(7, 10))
+            for i in range(10)]
+
+
+def _scan():
+    ip = "192.0.2.200"
+    words = ["admin", "backup", "old", "test", "db", "config", "panel", "private"]
+    return [(ip, "GET", f"/{random.choice(words)}{i}.php", {}, None, 0.05) for i in range(20)]
+
+
 SCENARIOS = {
     "normal": ("Normal shoppers browsing (should raise nothing)", _normal),
     "sqli": ("SQL injection, including an obfuscated payload", _sqli),
     "xss": ("Cross-site scripting attempts", _xss),
     "brute_force": ("Fast password guessing on /login", _brute_force),
+    "low_and_slow": ("Slow brute force, one guess every ~8 s, about 85 s in total (under the 10-per-minute rule, caught by the session model)", _low_and_slow),
+    "scan": ("Directory scan for hidden admin pages", _scan),
 }
 
 running: dict[str, asyncio.Task] = {}
