@@ -1,30 +1,109 @@
 @import "tailwindcss";
 
-@theme {
-  --font-sans: "Inter", "Segoe UI", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
-  --color-panel: #0f1623;
-  --color-panel-2: #141d2e;
-  --color-edge: #22304a;
-  --color-ink: #dbe4f3;
-  --color-dim: #7f8ea8;
-  --color-sev-critical: #ff4d5e;
-  --color-sev-high: #ff8a3d;
-  --color-sev-medium: #f5c542;
-  --color-sev-low: #4cc3ff;
-  --color-ok: #3ddc97;
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Every colour is defined twice: light here, dark below. Components only use the names. */
+:root {
+  --radius: 0.75rem;
+  --background: #f2f4f7;
+  --foreground: #141b27;
+  --card: #ffffff;
+  --muted: #e9edf2;
+  --muted-foreground: #566274;
+  --border: #d8dee7;
+  --primary: #2446c8;
+  --primary-foreground: #ffffff;
+  --sev-critical: #c4183a;
+  --sev-high: #b3500c;
+  --sev-medium: #8a6400;
+  --sev-low: #1763b6;
+  --ok: #0d7a4f;
+  --campaign: #a3267f;
+  --planner: #6b3fc4;
+  color-scheme: light;
 }
 
-html, body, #root { height: 100%; }
-body {
-  margin: 0;
-  background: radial-gradient(1200px 600px at 10% -10%, #13203a 0%, #090d15 55%) fixed;
-  color: var(--color-ink);
-  font-family: var(--font-sans);
+.dark {
+  --background: #10161f;
+  --foreground: #e6ebf3;
+  --card: #18202c;
+  --muted: #222c3a;
+  --muted-foreground: #98a5b9;
+  --border: #2d394a;
+  --primary: #8ea6ff;
+  --primary-foreground: #0f1730;
+  --sev-critical: #ff6475;
+  --sev-high: #ff9a52;
+  --sev-medium: #f3c64d;
+  --sev-low: #5cbcff;
+  --ok: #46d79b;
+  --campaign: #f28bc9;
+  --planner: #b59cff;
+  color-scheme: dark;
 }
 
-@keyframes flash { from { background: rgba(255, 77, 94, 0.25); } to { background: transparent; } }
+@theme static {
+  --font-sans: "Instrument Sans Variable", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "Cascadia Code", Consolas, monospace;
+
+  /* shadcn names */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--foreground);
+  --color-popover: var(--card);
+  --color-popover-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--muted);
+  --color-secondary-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--muted);
+  --color-accent-foreground: var(--foreground);
+  --color-destructive: var(--sev-critical);
+  --color-border: var(--border);
+  --color-input: var(--border);
+  --color-ring: var(--primary);
+
+  /* MicroSOC names */
+  --color-panel: var(--card);
+  --color-panel-2: var(--muted);
+  --color-edge: var(--border);
+  --color-ink: var(--foreground);
+  --color-dim: var(--muted-foreground);
+  --color-sev-critical: var(--sev-critical);
+  --color-sev-high: var(--sev-high);
+  --color-sev-medium: var(--sev-medium);
+  --color-sev-low: var(--sev-low);
+  --color-ok: var(--ok);
+  --color-campaign: var(--campaign);
+  --color-planner: var(--planner);
+}
+
+@layer base {
+  * { border-color: var(--border); }
+  html, body, #root { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+  }
+  button:not(:disabled) { cursor: pointer; }
+}
+
+@keyframes flash { from { background: color-mix(in srgb, var(--sev-critical) 25%, transparent); } to { background: transparent; } }
 .flash { animation: flash 1.2s ease-out; }
 
+@keyframes stage-pulse { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--stage) 22%, transparent); } }
+.stage-pulse { animation: stage-pulse 1.8s ease-in-out infinite; }
+
+.react-flow .react-flow__attribution { background: transparent; opacity: 0.6; }
+
 /* Dark OpenStreetMap tiles */
-.dark-map .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.9) saturate(0.4); }
+.dark .dark-map .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.9) saturate(0.4); }
+
+@media (prefers-reduced-motion: reduce) {
+  .flash, .stage-pulse, .animate-pulse { animation: none; }
+}
