@@ -13,7 +13,7 @@ demo app ──access.log──▶ parser ─▶ hybrid detector ─▶ adaptive
                                    rules + payload BiLSTM                                         (campaigns)
                                    + session LSTM + explanations                                       │
                                                                                                        ▼
-dashboard ◀── WebSocket ◀── reporter ◀── verifier ◀── responder ◀── approval ⏸ ◀── planner ◀── risk assessor ◀── investigator
+dashboard ◀── WebSocket ◀── reporter ◀── verifier ◀── responder ◀── approval ‖ ◀── planner ◀── risk assessor ◀── investigator
                                             │  retry / fallback         ▲  (LLM / playbook)                       │
                                             └──── MCP tools ────────────┴──────────────── ip_history, ip_reputation ┘
 ```
@@ -49,7 +49,7 @@ The session LSTM catches low-and-slow brute force (one try every 4-12 s) that th
 | Explanations | `microsoc/detection/explain.py` | Highlighted payload spans (rule regex + model attention), weighted factors, one-line summary |
 | Adaptive learning | `microsoc/adaptive.py` | Analyst verdicts re-weight rules, route noisy IPs to humans, queue payloads for retraining |
 | Correlation | `microsoc/correlation.py` | NetworkX IP ↔ endpoint graph; distributed, multi-vector and same-subnet campaigns |
-| Agents | `microsoc/agent/graph.py` | LangGraph team: investigator → risk assessor → planner → approval ⏸ → responder → verifier → reporter |
+| Agents | `microsoc/agent/graph.py` | LangGraph team: investigator → risk assessor → planner → approval ‖ → responder → verifier → reporter |
 | MCP tools | `microsoc/mcp_server.py` | `block_ip`, `unblock_ip`, `rate_limit`, `remove_rate_limit`, `send_alert`, `check_ip_status`, `ip_reputation`, `ip_history`, `get_incident`, `create_incident_report` |
 | Copilot | `microsoc/copilot.py` | Plain-English questions answered from MicroSOC data (LLM function calling, offline fallback) |
 | API | `microsoc/api/app.py` | REST + WebSocket for the dashboard |
