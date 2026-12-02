@@ -1,8 +1,11 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
+import { Bar, BarChart, LabelList, XAxis, YAxis } from 'recharts'
+import { ChartContainer } from '@/components/ui/chart'
 import { ATTACK_LABEL } from '../api'
 import { Empty, Panel } from '../components/ui'
 
 const LeafletMap = lazy(() => import('../components/LeafletMap'))
+const CONFIG = { incidents: { label: 'Incidents', color: 'var(--sev-critical)' } }
 
 function ThreatMap({ refreshKey }) {
   const [points, setPoints] = useState(null)
@@ -14,31 +17,38 @@ function ThreatMap({ refreshKey }) {
   if (!points) return <Panel title="Threat map"><Empty>Loading…</Empty></Panel>
   const counts = {}
   for (const p of points) counts[p.country] = (counts[p.country] || 0) + p.incidents
-  const byCountry = Object.entries(counts).sort((a, b) => b[1] - a[1])
+  const byCountry = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([country, incidents]) => ({ country, incidents }))
 
   return (
     <div className="grid gap-4 xl:grid-cols-[2fr_1fr]">
-      <Panel title="Threat map" right={<span className="text-[11px] text-dim">private / test IPs are placed at demo locations</span>}>
+      <Panel title="Threat map" right={<span className="text-xs text-dim">Private and test IPs are placed at demo locations</span>}>
         <Suspense fallback={<Empty>Loading…</Empty>}><LeafletMap points={points} /></Suspense>
       </Panel>
-      <Panel title="Top source countries">
-        {byCountry.length === 0 ? <Empty>No attacks yet.</Empty> : (
-          <ul className="space-y-1.5 text-sm">
-            {byCountry.map(([country, n]) => (
-              <li key={country} className="flex justify-between"><span>{country}</span><b className="tabular-nums">{n}</b></li>
+      <div className="min-w-0 space-y-4">
+        <Panel title="Top source countries">
+          {byCountry.length === 0 ? <Empty>No attacks yet.</Empty> : (
+            <ChartContainer config={CONFIG} className="aspect-auto w-full" style={{ height: byCountry.length * 34 + 8 }}>
+              <BarChart data={byCountry} layout="vertical" margin={{ left: 4, right: 24 }} barCategoryGap={8}>
+                <XAxis type="number" hide />
+                <YAxis type="category" dataKey="country" width={100} tick={{ fill: 'var(--muted-foreground)' }} tickLine={false} axisLine={false} />
+                <Bar dataKey="incidents" fill="var(--color-incidents)" radius={6} isAnimationActive={false}>
+                  <LabelList dataKey="incidents" position="right" fill="var(--foreground)" fontWeight={600} />
+                </Bar>
+              </BarChart>
+            </ChartContainer>
+          )}
+        </Panel>
+        <Panel title="Attacking IPs">
+          <ul className="space-y-1.5 text-xs">
+            {points.map((p) => (
+              <li key={p.ip} className="flex justify-between gap-2">
+                <span className="font-mono">{p.ip}</span>
+                <span className="truncate text-dim">{p.attack_types.map((t) => ATTACK_LABEL[t] || t).join(', ')}</span>
+              </li>
             ))}
           </ul>
-        )}
-        <h3 className="text-[11px] uppercase tracking-widest text-dim mt-4 mb-2">Attacking IPs</h3>
-        <ul className="space-y-1 text-xs">
-          {points.map((p) => (
-            <li key={p.ip} className="flex justify-between gap-2">
-              <span className="font-mono">{p.ip}</span>
-              <span className="text-dim truncate">{p.attack_types.map((t) => ATTACK_LABEL[t] || t).join(', ')}</span>
-            </li>
-          ))}
-        </ul>
-      </Panel>
+        </Panel>
+      </div>
     </div>
   )
 }
