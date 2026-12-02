@@ -162,6 +162,15 @@ Optional features live in their own files and are picked up automatically:
 | MITRE ATT&CK | `microsoc/plugins/mitre.py`, `features/MitreAttack.jsx` | Technique badges on every incident and a coverage matrix tab |
 | PDF reports | `microsoc/plugins/report_pdf.py`, `features/Reports.jsx` | Incident reports following NIST SP 800-61 (`GET /api/reports/{id}.pdf`) |
 
+## Docker
+
+```bash
+docker compose up --build
+```
+
+Dashboard on http://localhost:8000, demo shop on http://localhost:5000. Both containers share
+the database and access log through volumes. Put optional keys in `.env` first.
+
 ## Tests
 
 ```bash
@@ -181,4 +190,4 @@ pytest
 - [x] All six Rogue Protocols
 - [x] SOC Copilot
 - [x] Extra features as plugins: attack simulator, threat map, timeline replay, Telegram approvals, honeypot, MITRE ATT&CK mapping, PDF reports
-- [ ] Docker
+- [x] Docker
