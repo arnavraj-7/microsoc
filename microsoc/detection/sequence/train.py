@@ -107,7 +107,7 @@ def main():
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     torch.save({"state_dict": model.state_dict(), "labels": SESSION_LABELS}, out)
-    out.with_name("session_metrics.json").write_text(json.dumps(metrics, indent=2))
+    out.with_name("session_metrics.json").write_text(json.dumps(metrics, indent=2), newline="\n")
     print(f"saved {out}")
 
 

@@ -191,7 +191,7 @@ def main():
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
     Path(args.json).parent.mkdir(parents=True, exist_ok=True)
-    Path(args.json).write_text(json.dumps(results, indent=2))
+    Path(args.json).write_text(json.dumps(results, indent=2), newline="\n")
 
     names = {"rules_only": "Rules only (signatures)", "tfidf_logreg": "TF-IDF + Logistic Regression",
              "bilstm": "BiLSTM (payload model)", "hybrid": "**Hybrid: rules + BiLSTM**"}
@@ -235,7 +235,7 @@ def main():
         *session_section(Path(args.model).with_name("session_metrics.json")),
     ])
     Path(args.markdown).parent.mkdir(parents=True, exist_ok=True)
-    Path(args.markdown).write_text(md, encoding="utf-8")
+    Path(args.markdown).write_text(md, encoding="utf-8", newline="\n")
     print(md)
 
 
