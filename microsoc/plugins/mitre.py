@@ -4,9 +4,12 @@ Each detection is mapped to ATT&CK techniques from its attack type and the rules
 so analysts (and the PDF report) can talk about incidents in a standard vocabulary.
 
     GET /api/mitre/incident/{id}   techniques for one incident
+    GET /api/mitre/matrix          how often each technique was seen, grouped by tactic
 """
 
 from __future__ import annotations
+
+from collections import Counter
 
 from fastapi import APIRouter, HTTPException, Request
 
@@ -75,3 +78,17 @@ def for_incident(incident_id: int, request: Request):
     if store.incident(incident_id) is None:
         raise HTTPException(404, "incident not found")
     return incident_techniques(store, incident_id)
+
+
+@router.get("/mitre/matrix")
+def matrix(request: Request):
+    store = plugin_api.store(request)
+    counts: Counter = Counter()
+    for inc in store.incidents(limit=1000):
+        for tech in incident_techniques(store, inc["id"]):
+            counts[tech["id"]] += 1
+    columns = []
+    for tactic in TACTICS:
+        techs = [{**describe(t), "count": counts.get(t, 0)} for t, (_, tac) in TECHNIQUES.items() if tac == tactic]
+        columns.append({"tactic": tactic, "techniques": techs})
+    return {"columns": columns, "total_incidents": sum(1 for _ in store.incidents(limit=1000))}
