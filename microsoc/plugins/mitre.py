@@ -2,9 +2,17 @@
 
 Each detection is mapped to ATT&CK techniques from its attack type and the rules that fired,
 so analysts (and the PDF report) can talk about incidents in a standard vocabulary.
+
+    GET /api/mitre/incident/{id}   techniques for one incident
 """
 
 from __future__ import annotations
+
+from fastapi import APIRouter, HTTPException, Request
+
+from microsoc import plugin_api
+
+router = APIRouter(tags=["mitre"])
 
 TECHNIQUES = {
     "T1190": ("Exploit Public-Facing Application", "Initial Access"),
@@ -51,3 +59,19 @@ def describe(technique_id: str) -> dict:
     name, tactic = TECHNIQUES[technique_id]
     url = "https://attack.mitre.org/techniques/" + technique_id.replace(".", "/") + "/"
     return {"id": technique_id, "name": name, "tactic": tactic, "url": url}
+
+
+def incident_techniques(store, incident_id: int) -> list[dict]:
+    inc = store.incident(incident_id)
+    if inc is None:
+        return []
+    rules = {r for d in store.detections(incident_id, limit=200) for r in (d["rule_ids"] or [])}
+    return [describe(t) for t in techniques_for(inc["attack_type"], sorted(rules))]
+
+
+@router.get("/mitre/incident/{incident_id}")
+def for_incident(incident_id: int, request: Request):
+    store = plugin_api.store(request)
+    if store.incident(incident_id) is None:
+        raise HTTPException(404, "incident not found")
+    return incident_techniques(store, incident_id)
