@@ -3,17 +3,39 @@
 **Agentic AI-Powered Security Operations Center**: SYNAPSE, 2nd & 3rd Years – PS 04.
 
 MicroSOC turns raw web logs into actionable security intelligence. A hybrid detector
-(rule engine + BiLSTM) flags attacks, an AI agent plans a response with reasoning,
-a human approves critical actions, the action runs through MCP tools, and a verifier
-confirms it actually took effect. Everything lands in an audit trail and on a live dashboard.
+(rule engine + two LSTMs) flags attacks and explains why, a team of AI agents investigates and
+plans a response with reasoning, a human approves critical actions, the actions run through
+MCP tools, and a verifier confirms they actually took effect. Everything lands in an audit
+trail and on a live dashboard.
 
 ```
-demo app ──access.log──▶ parser ─▶ hybrid detector (rules + BiLSTM) ─▶ incidents (SQLite)
-                                                                          │
-dashboard ◀── WebSocket ◀── audit trail ◀── verifier ◀── MCP tools ◀── response agent (LangGraph)
-                                                            ▲               │ block_ip?
-                                                            └── analyst approval ◀┘
+demo app ──access.log──▶ parser ─▶ hybrid detector ─▶ adaptive weights ─▶ incidents (SQLite) ─▶ correlator
+                                   rules + payload BiLSTM                                         (campaigns)
+                                   + session LSTM + explanations                                       │
+                                                                                                       ▼
+dashboard ◀── WebSocket ◀── reporter ◀── verifier ◀── responder ◀── approval ⏸ ◀── planner ◀── risk assessor ◀── investigator
+                                            │  retry / fallback         ▲  (LLM / playbook)                       │
+                                            └──── MCP tools ────────────┴──────────────── ip_history, ip_reputation ┘
 ```
+
+## Results on CSIC 2010
+
+Held-out split (normal requests from a different file than training), 43,520 requests. Full
+tables in [docs/evaluation.md](docs/evaluation.md), reproduced by `python -m microsoc.detection.lstm.evaluate`.
+
+| Detector | Precision | Recall | F1 | False-positive rate |
+|---|---:|---:|---:|---:|
+| Rules only | 99.7% | 9.6% | 17.6% | 0.0% |
+| TF-IDF + Logistic Regression | 93.1% | 95.8% | 94.4% | 1.5% |
+| BiLSTM | 94.9% | 96.0% | 95.5% | 1.1% |
+| **Hybrid (rules + BiLSTM)** | **98.0%** | 94.3% | **96.1%** | **0.4%** |
+
+On 2,000 obfuscated SQLi/XSS payloads (mixed case, `/**/` instead of spaces) the rules catch
+71.8% and the hybrid 100%. The training data also includes plain page loads (`/`, `/cart`,
+static files), so normal browsing on a site the model has never seen does not raise alerts.
+
+The session LSTM catches low-and-slow brute force (one try every 4-12 s) that the fixed
+10-per-minute rule misses (simulated sessions; see the evaluation doc).
 
 ## How it works
 
@@ -21,25 +43,38 @@ dashboard ◀── WebSocket ◀── audit trail ◀── verifier ◀──
 |---|---|---|
 | Ingest | `microsoc/parser.py`, `microsoc/api/pipeline.py` | Tails `logs/access.log` (JSON lines or Combined Log Format) into `Event`s |
 | Rules | `microsoc/detection/rules.py` | OWASP CRS-style signatures (SQLi, XSS, traversal) + per-IP windows (brute force, scan, flood) |
-| LSTM | `microsoc/detection/lstm/` | Char-level BiLSTM + attention over the request payload → normal / sqli / xss / abnormal |
+| Payload LSTM | `microsoc/detection/lstm/` | Char-level BiLSTM + attention over the request → normal / sqli / xss / abnormal. Trained on CSIC 2010 + synthetic shop traffic |
+| Session LSTM | `microsoc/detection/sequence/` | LSTM over each IP's last 20 requests → normal / brute force / scan / flood |
 | Fusion | `microsoc/detection/hybrid.py` | Combines rule and model confidence; model-only hits catch obfuscated payloads |
-| Storage | `microsoc/store.py` | Detections, incidents, actions, audit log, simulated firewall state |
-| MCP tools | `microsoc/mcp_server.py` | `block_ip`, `unblock_ip`, `rate_limit`, `send_alert`, `check_ip_status`, `get_incident`, `create_incident_report` |
-| Agent | `microsoc/agent/` | LangGraph: assess → plan → approval ⏸ → execute → verify → finalize |
+| Explanations | `microsoc/detection/explain.py` | Highlighted payload spans (rule regex + model attention), weighted factors, one-line summary |
+| Adaptive learning | `microsoc/adaptive.py` | Analyst verdicts re-weight rules, route noisy IPs to humans, queue payloads for retraining |
+| Correlation | `microsoc/correlation.py` | NetworkX IP ↔ endpoint graph; distributed, multi-vector and same-subnet campaigns |
+| Agents | `microsoc/agent/graph.py` | LangGraph team: investigator → risk assessor → planner → approval ⏸ → responder → verifier → reporter |
+| MCP tools | `microsoc/mcp_server.py` | `block_ip`, `unblock_ip`, `rate_limit`, `remove_rate_limit`, `send_alert`, `check_ip_status`, `ip_reputation`, `ip_history`, `get_incident`, `create_incident_report` |
+| Copilot | `microsoc/copilot.py` | Plain-English questions answered from MicroSOC data (LLM function calling, offline fallback) |
 | API | `microsoc/api/app.py` | REST + WebSocket for the dashboard |
-| Dashboard | `dashboard/` | React + Tailwind + Recharts |
+| Dashboard | `dashboard/` | React + Tailwind + Recharts: overview, threat intel, copilot, plugin tabs |
 | Demo app | `demo_app/app.py` | Shop app that produces logs and enforces the simulated firewall (403 / 429) |
 
-**Human-in-the-loop:** `block_ip` always pauses the agent with LangGraph `interrupt()`.
-State is checkpointed in SQLite, so a pending approval survives a backend restart.
+### The six Rogue Protocols
 
-**Planner:** with `GROQ_API_KEY` set, Llama 3.3 70B (Groq) writes the summary, reasoning
-and action plan as structured output. The plan is validated in code (allow-listed tools,
-only the incident's own IP, bounded arguments). Without a key, or if the call fails,
-a deterministic playbook is used.
+| Protocol | How MicroSOC does it |
+|---|---|
+| Multi-agent collaboration | Six specialised agents share findings through the LangGraph state; each writes a note to the audit trail, shown as the agents' conversation |
+| Threat correlation | Correlator links incidents into campaigns; campaign membership raises risk and re-runs the agents |
+| Adaptive intelligence | Rule weights `(tp+4)/(tp+fp+4)` from analyst verdicts, human review for repeat false-positive IPs, `train --feedback` retrains on labelled payloads |
+| Explainable security | Every detection carries highlighted spans, weighted factors and a summary; the risk score is itemised |
+| Autonomous verification | Verifier checks firewall state and probes the demo app as the blocked IP; retries once, then falls back to a 1 req/min rate limit |
+| Resilience and recovery | Tool timeouts, retries with backoff and a circuit breaker; LLM timeout with a second model and the playbook as fallbacks; uncertain cases go to a human; runs resume after a restart (`recover()`); false positives roll back via MCP |
 
-**Verification:** after an action runs, the verifier checks firewall state through MCP and,
-for blocks, sends a probe request to the demo app *as the blocked IP* and expects HTTP 403.
+**Human-in-the-loop:** `block_ip` always pauses the agents with LangGraph `interrupt()`, and
+for uncertain incidents every containment action does. State is checkpointed in SQLite, so a
+pending approval survives a backend restart.
+
+**Planner:** with `GROQ_API_KEY` set, Llama 3.3 70B (Groq) writes the summary, reasoning and
+action plan as structured output, with Llama 3.1 8B as fallback. The plan is validated in code
+(allow-listed tools, only the incident's own IP, bounded arguments). Without a key, or if both
+calls fail, a deterministic playbook is used.
 
 All actions are **simulated**. They only change MicroSOC's own firewall tables.
 
@@ -51,44 +86,65 @@ python -m venv .venv
 pip install torch --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements.txt
 
-# train the payload model (writes models/payload_lstm.pt)
-python -m microsoc.detection.lstm.train --data synth          # quick bootstrap, no download
-python -m microsoc.detection.lstm.train --data csic --epochs 8  # real data, see below
-
 cd dashboard && npm install && npm run build && cd ..
 ```
 
-Optional `.env` / environment variables:
+Trained weights ship in `models/` (`payload_lstm.pt`, `session_lstm.pt`). To retrain:
+
+```bash
+python -m microsoc.detection.lstm.train --data csic+synth      # needs CSIC 2010, see below
+python -m microsoc.detection.sequence.train                    # session model (simulated sessions)
+python -m microsoc.detection.lstm.evaluate                     # writes docs/evaluation.md
+python -m microsoc.detection.lstm.train --data csic+synth --feedback   # include analyst-labelled payloads
+```
+
+Optional environment variables (put them in `.env` and start the backend with `--env-file .env`):
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `GROQ_API_KEY` | unset | Enables the LLM planner |
+| `GROQ_API_KEY` | unset | Enables the LLM planner and copilot |
+| `ABUSEIPDB_API_KEY` | unset | Live IP reputation for public IPs |
+| `MICROSOC_INTEL_FILE` | unset | Extra local threat intel: lines of `ip-or-cidr,score,description` |
 | `MICROSOC_DB` | `data/microsoc.db` | Main SQLite database |
 | `MICROSOC_ACCESS_LOG` | `logs/access.log` | Log file the backend tails and the demo app writes |
 | `MICROSOC_PROTECTED_IPS` | `127.0.0.1,::1` | IPs the tools refuse to block |
+| `MICROSOC_DEMO_APP_URL` | `http://127.0.0.1:5000` | Where the verifier sends live block probes |
+| `DEMO_APP_PORT` | `5000` | Demo app port |
 
 ### CSIC 2010 dataset
 
 Put `normalTrafficTraining.txt`, `normalTrafficTest.txt` and `anomalousTrafficTest.txt`
-in `data/raw/csic2010/`, then run the `--data csic` training command above.
+in `data/raw/csic2010/`, then run the training commands above.
 
 ## Run
 
 ```bash
 python -m demo_app.app                          # terminal 1: demo app on :5000
-uvicorn microsoc.api.app:app --port 8000        # terminal 2: backend + dashboard on :8000
+uvicorn microsoc.api.app:app --port 8000 --env-file .env   # terminal 2: backend + dashboard on :8000 (drop --env-file if you have no .env)
 ```
 
 Open http://127.0.0.1:8000. Send traffic to http://127.0.0.1:5000 with an
 `X-Forwarded-For` header to simulate different source IPs, for example:
 
 ```bash
-curl -H "X-Forwarded-For: 203.0.113.7" "http://127.0.0.1:5000/products?id=1'%20OR%20'1'='1"
+curl -H "X-Forwarded-For: 203.0.113.66" "http://127.0.0.1:5000/products?id=1'%20UNION%20SELECT%20username,password%20FROM%20users--"
 ```
 
 For dashboard development, run `npm run dev` in `dashboard/` (it proxies `/api` and `/ws` to :8000).
 
 Run `python -m microsoc.mcp_server` to expose the tools over stdio to any MCP client.
+
+## Adding features (plugins)
+
+Optional features live in their own files and are picked up automatically:
+
+* **Backend:** a module in `microsoc/plugins/` can define `router` (mounted under `/api`),
+  `async setup(ctx)`, `async on_message(kind, data)` (every live update) and `shutdown(ctx)`.
+  See `microsoc/plugin_api.py`.
+* **Demo app:** a module in `demo_app/plugins/` that defines a Flask blueprint `bp`.
+* **Dashboard:** a file in `dashboard/src/features/` that exports
+  `feature = { id, tab: 'Name', Component }` (own tab) or `{ id, slot: 'incident', Component }`
+  (inside the incident panel).
 
 ## Tests
 
@@ -96,20 +152,16 @@ Run `python -m microsoc.mcp_server` to expose the tools over stdio to any MCP cl
 pytest
 ```
 
-The LSTM tests are skipped until `models/payload_lstm.pt` exists.
-
 ## Status
 
-**Core requirements: done**
-- [x] Hybrid detection: rule engine + BiLSTM with score fusion
+- [x] Hybrid detection: rule engine + payload BiLSTM + session LSTM with score fusion
 - [x] Attack classification: SQLi, XSS, brute force, abnormal (scan / traversal / flood)
 - [x] Agentic response system: alerts, simulated IP blocking, rate limiting
-- [x] MCP integration: tool server used by the agent
+- [x] MCP integration: tool server used by the agents
 - [x] Human-in-the-loop approval with agent reasoning
 - [x] Live dashboard
 - [x] Incident logging, action verification and audit trail
-
-**Next**
-- [ ] Train and evaluate on CSIC 2010 (current weights come from synthetic data only)
-- [ ] Bonus protocols: multi-agent collaboration, threat correlation, adaptive learning, explainability, retry on failed responses, resilience
-- [ ] Extra features (attack simulator UI, ATT&CK mapping, GeoIP map, Telegram approvals, ...)
+- [x] Trained and evaluated on CSIC 2010 against a TF-IDF baseline
+- [x] All six Rogue Protocols
+- [x] SOC Copilot
+- [ ] Extra features as plugins (attack simulator UI, GeoIP map, timeline replay, Telegram approvals, honeypot, MITRE ATT&CK mapping, PDF reports, Docker)
