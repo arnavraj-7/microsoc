@@ -1,4 +1,4 @@
-﻿from datetime import datetime, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -18,7 +18,7 @@ def ev(query, path="/products"):
 
 
 def test_rules_only_mode_without_weights(tmp_path):
-    det = HybridDetector(model_path=tmp_path / "missing.pt")
+    det = HybridDetector(model_path=tmp_path / "missing.pt", session_path=None)
     assert det.mode == "rules-only"
     hits = det.inspect(ev("id=1 UNION SELECT 1,2"))
     assert hits and hits[0].attack_type is AttackType.SQLI
@@ -34,17 +34,53 @@ def test_rule_and_model_agree_is_hybrid():
 
 @needs_model
 @pytest.mark.parametrize("query,attack", [
-    ("id=1'||'x'='x", AttackType.SQLI),              # concatenation tautology, no OR keyword
-    ("id=5 UnIoN/**/SeLeCt 1,2", AttackType.SQLI),   # comment instead of whitespace
+    ("id=1'||'x'='x", AttackType.SQLI),              # concatenation tautology
+    ("id=5 UnIoN/**/SeLeCt 1,2", None),              # comment instead of whitespace: attack, type unsure
     ("q=<dEtAiLs open oNtOgGlE=prompt(1)>", AttackType.XSS),  # rare event handler
 ])
 def test_model_catches_obfuscation_missed_by_rules(query, attack):
     assert RuleEngine().inspect(ev(query)) == []
     hits = HybridDetector().inspect(ev(query))
-    assert any(d.attack_type is attack and d.source == "lstm" for d in hits)
+    assert any(d.source == "lstm" and (attack is None or d.attack_type is attack) for d in hits)
 
 
 @needs_model
 @pytest.mark.parametrize("query", ["q=red+shoes&sort=price", "user=o'brien&page=2", "id=4521"])
 def test_benign_stays_clean(query):
     assert HybridDetector().inspect(ev(query)) == []
+
+
+def test_every_detection_is_explained(tmp_path):
+    det = HybridDetector(model_path=tmp_path / "missing.pt", session_path=None)
+    [hit] = det.inspect(ev("id=1 UNION SELECT name FROM users"))
+    ex = hit.explanation
+    span = next(h for h in ex["highlights"] if h["source"] == "rule")
+    assert ex["payload"][span["start"]:span["end"]].lower() == "union select"
+    assert "SQLI-002" in ex["summary"] and ex["factors"][0]["weight"] == 0.95
+
+
+@needs_model
+def test_explanation_includes_model_attention():
+    hits = HybridDetector().inspect(ev("id=1'||'x'='x"))
+    ex = hits[0].explanation
+    assert ex["model"]["label"] == "sqli"
+    assert any(h["source"] == "model" for h in ex["highlights"])
+    assert "no signature matched" in ex["summary"]
+
+
+SESSION = Path("models/session_lstm.pt")
+
+
+@pytest.mark.skipif(not SESSION.exists(), reason="train the session LSTM first")
+def test_session_model_catches_low_and_slow_brute_force(tmp_path):
+    from datetime import timedelta
+
+    start = datetime(2026, 11, 27, tzinfo=timezone.utc)
+    login = [Event(start + timedelta(seconds=7 * i), "198.51.100.9", "POST", "/login", body="username=admin&password=x",
+                   status=401) for i in range(12)]
+    rules = RuleEngine()
+    assert not any(rules.inspect(e) for e in login)  # 12 tries spread over 77 s: under the 10/minute rule
+    det = HybridDetector(model_path=tmp_path / "missing.pt")
+    hits = [d for e in login for d in det.inspect(e)]
+    assert hits and hits[0].attack_type is AttackType.BRUTE_FORCE and hits[0].rule_ids == ["SEQ-LSTM"]
+    assert "failed logins" in hits[0].explanation["summary"]

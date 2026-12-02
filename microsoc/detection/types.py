@@ -24,6 +24,7 @@ class Detection:
     confidence: float  # 0.0 - 1.0
     rule_ids: list[str] = field(default_factory=list)
     evidence: list[str] = field(default_factory=list)
+    explanation: dict | None = None  # see microsoc.detection.explain
 
     def to_dict(self) -> dict:
         return {
@@ -33,4 +34,5 @@ class Detection:
             "confidence": round(self.confidence, 3),
             "rule_ids": self.rule_ids,
             "evidence": self.evidence,
+            "explanation": self.explanation,
         }
