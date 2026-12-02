@@ -46,11 +46,11 @@ export default function Explanation({ detection }) {
   return (
     <div className="space-y-1.5">
       <HighlightedPayload explanation={ex} method={detection.method} />
-      <p className="text-[11px] text-ink/80">{ex.summary}</p>
+      <p className="text-xs">{ex.summary}</p>
       {ex.factors?.length > 0 && (
         <ul className="space-y-0.5">
           {ex.factors.map((f, i) => (
-            <li key={i} className="flex items-center gap-2 text-[11px] text-dim">
+            <li key={i} className="flex items-center gap-2 text-xs text-dim">
               <span className="h-1.5 rounded-full bg-sev-low/70 shrink-0" style={{ width: `${Math.max(4, f.weight * 60)}px` }} />
               <span className="tabular-nums w-8 shrink-0">{Math.round(f.weight * 100)}%</span>
               <span className="truncate" title={f.factor}>{f.factor}</span>
