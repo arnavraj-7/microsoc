@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS detections (
     incident_id INTEGER REFERENCES incidents(id),
     ts TEXT NOT NULL, src_ip TEXT NOT NULL, method TEXT, path TEXT, payload TEXT, status INTEGER,
     attack_type TEXT NOT NULL, source TEXT NOT NULL, confidence REAL NOT NULL,
-    rule_ids TEXT, evidence TEXT
+    rule_ids TEXT, evidence TEXT, explanation TEXT
 );
 CREATE TABLE IF NOT EXISTS incidents (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS incidents (
     severity TEXT NOT NULL DEFAULT 'low', risk_score INTEGER NOT NULL DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'open',
     detection_count INTEGER NOT NULL DEFAULT 0, max_confidence REAL NOT NULL DEFAULT 0,
-    summary TEXT, reasoning TEXT, agent_thread TEXT
+    summary TEXT, reasoning TEXT, agent_thread TEXT, report TEXT
 );
 CREATE TABLE IF NOT EXISTS actions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -56,6 +56,14 @@ CREATE TABLE IF NOT EXISTS rate_limits (
 CREATE TABLE IF NOT EXISTS alerts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ts TEXT NOT NULL, severity TEXT NOT NULL, title TEXT NOT NULL, message TEXT, incident_id INTEGER
+);
+CREATE TABLE IF NOT EXISTS feedback (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts TEXT NOT NULL, incident_id INTEGER NOT NULL, src_ip TEXT NOT NULL,
+    verdict TEXT NOT NULL, analyst TEXT, note TEXT
+);
+CREATE TABLE IF NOT EXISTS rule_feedback (
+    rule_id TEXT PRIMARY KEY, tp INTEGER NOT NULL DEFAULT 0, fp INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_detections_incident ON detections(incident_id);
 CREATE INDEX IF NOT EXISTS idx_incidents_lookup ON incidents(src_ip, attack_type, status);
@@ -82,6 +90,16 @@ class Store:
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(SCHEMA)
         self._lock = threading.RLock()
+        self._migrate()
+
+    def _migrate(self) -> None:
+        """Add columns introduced after a database was first created."""
+        wanted = {"detections": {"explanation": "TEXT"}, "incidents": {"report": "TEXT"}}
+        for table, cols in wanted.items():
+            have = {r["name"] for r in self._db.execute(f"PRAGMA table_info({table})")}
+            for col, kind in cols.items():
+                if col not in have:
+                    self._db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
 
     # ------------------------------------------------------------------ helpers
     def _exec(self, sql: str, params: tuple = ()) -> sqlite3.Cursor:
@@ -133,10 +151,11 @@ class Store:
                 incident_id = inc["id"]
             self._exec(
                 "INSERT INTO detections (incident_id, ts, src_ip, method, path, payload, status, attack_type, "
-                "source, confidence, rule_ids, evidence) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                "source, confidence, rule_ids, evidence, explanation) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (incident_id, ev.timestamp.isoformat(), ev.src_ip, ev.method, ev.path, ev.payload[:2000],
                  ev.status, det.attack_type.value, det.source, det.confidence,
-                 json.dumps(det.rule_ids), json.dumps(det.evidence)),
+                 json.dumps(det.rule_ids), json.dumps(det.evidence),
+                 json.dumps(det.explanation) if det.explanation else None),
             )
             self._exec(
                 "UPDATE incidents SET detection_count = detection_count + 1, "
@@ -150,6 +169,19 @@ class Store:
             return self._all("SELECT * FROM detections ORDER BY id DESC LIMIT ?", (limit,))
         return self._all("SELECT * FROM detections WHERE incident_id=? ORDER BY id LIMIT ?", (incident_id, limit))
 
+    def detections_since(self, minutes: int, limit: int = 5000) -> list[dict]:
+        since = iso(now() - timedelta(minutes=minutes))
+        return self._all("SELECT id, incident_id, ts, src_ip, path, attack_type, source, confidence FROM detections "
+                         "WHERE ts >= ? ORDER BY id DESC LIMIT ?", (since, limit))
+
+    def ip_history(self, ip: str) -> dict:
+        incs = self._all("SELECT id, attack_type, severity, status, created_at FROM incidents WHERE src_ip=? "
+                         "ORDER BY id", (ip,))
+        first = self._one("SELECT MIN(ts) AS first_seen, COUNT(*) AS n FROM detections WHERE src_ip=?", (ip,))
+        return {"ip": ip, "incidents": incs, "detections": first["n"] if first else 0,
+                "first_seen": first["first_seen"] if first else None,
+                "attack_types": sorted({i["attack_type"] for i in incs})}
+
     def incident(self, incident_id: int) -> dict | None:
         return self._one("SELECT * FROM incidents WHERE id=?", (incident_id,))
 
@@ -157,6 +189,31 @@ class Store:
         if status:
             return self._all("SELECT * FROM incidents WHERE status=? ORDER BY id DESC LIMIT ?", (status, limit))
         return self._all("SELECT * FROM incidents ORDER BY id DESC LIMIT ?", (limit,))
+
+    def query_incidents(self, attack_type: str | None = None, status: str | None = None, severity: str | None = None,
+                        ip: str | None = None, since_minutes: int | None = None, limit: int = 20) -> list[dict]:
+        sql, params = ("SELECT id, created_at, updated_at, src_ip, attack_type, severity, risk_score, status, "
+                       "detection_count, summary FROM incidents WHERE 1=1"), []
+        for col, val in (("attack_type", attack_type), ("status", status), ("severity", severity), ("src_ip", ip)):
+            if val:
+                sql += f" AND {col}=?"
+                params.append(val)
+        if since_minutes:
+            sql += " AND updated_at >= ?"
+            params.append(iso(now() - timedelta(minutes=since_minutes)))
+        sql += " ORDER BY id DESC LIMIT ?"
+        params.append(limit)
+        return self._all(sql, tuple(params))
+
+    def top_attackers(self, since_minutes: int | None = None, limit: int = 5) -> list[dict]:
+        sql, params = ("SELECT src_ip, COUNT(*) AS detections, COUNT(DISTINCT attack_type) AS attack_types, "
+                       "GROUP_CONCAT(DISTINCT attack_type) AS types, MAX(ts) AS last_seen FROM detections"), []
+        if since_minutes:
+            sql += " WHERE ts >= ?"
+            params.append(iso(now() - timedelta(minutes=since_minutes)))
+        sql += " GROUP BY src_ip ORDER BY detections DESC LIMIT ?"
+        params.append(limit)
+        return self._all(sql, tuple(params))
 
     def update_incident(self, incident_id: int, **fields: Any) -> None:
         if not fields:
@@ -231,6 +288,32 @@ class Store:
     def rate_limits(self) -> list[dict]:
         return self._all("SELECT * FROM rate_limits ORDER BY created_at DESC")
 
+    def remove_rate_limit(self, ip: str) -> bool:
+        return self._exec("DELETE FROM rate_limits WHERE ip=?", (ip,)).rowcount > 0
+
+    # ------------------------------------------------------------------ analyst feedback
+    def add_feedback(self, incident_id: int, src_ip: str, verdict: str, analyst: str, note: str) -> None:
+        self._exec("INSERT INTO feedback (ts, incident_id, src_ip, verdict, analyst, note) VALUES (?,?,?,?,?,?)",
+                   (iso(), incident_id, src_ip, verdict, analyst, note))
+
+    def feedback(self, limit: int = 50) -> list[dict]:
+        return self._all("SELECT * FROM feedback ORDER BY id DESC LIMIT ?", (limit,))
+
+    def bump_rule_feedback(self, rule_id: str, tp: bool) -> None:
+        col = "tp" if tp else "fp"
+        self._exec(f"INSERT INTO rule_feedback (rule_id, {col}) VALUES (?, 1) "
+                   f"ON CONFLICT(rule_id) DO UPDATE SET {col} = {col} + 1", (rule_id,))
+
+    def rule_feedback(self) -> list[dict]:
+        return self._all("SELECT * FROM rule_feedback ORDER BY rule_id")
+
+    def false_positive_count(self, ip: str) -> int:
+        return self._exec("SELECT COUNT(*) FROM feedback WHERE src_ip=? AND verdict='false_positive'", (ip,)).fetchone()[0]
+
+    def review_ips(self, min_fp: int) -> list[dict]:
+        return self._all("SELECT src_ip, COUNT(*) AS false_positives FROM feedback WHERE verdict='false_positive' "
+                         "GROUP BY src_ip HAVING COUNT(*) >= ? ORDER BY 2 DESC", (min_fp,))
+
     # ------------------------------------------------------------------ alerts
     def add_alert(self, severity: str, title: str, message: str, incident_id: int | None) -> int:
         cur = self._exec("INSERT INTO alerts (ts, severity, title, message, incident_id) VALUES (?,?,?,?,?)",
@@ -263,7 +346,7 @@ class Store:
 
 def _row(row: sqlite3.Row) -> dict:
     data = dict(row)
-    for key in ("rule_ids", "evidence", "args", "result", "verification", "details"):
+    for key in ("rule_ids", "evidence", "args", "result", "verification", "details", "explanation"):
         if key in data and isinstance(data[key], str):
             try:
                 data[key] = json.loads(data[key])
