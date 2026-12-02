@@ -1,12 +1,19 @@
 """Downloadable PDF incident reports, structured like NIST SP 800-61 (incident handling guide).
 
+    GET /api/reports/{id}.pdf
+
 Sections: 1 Summary, 2 Detection and analysis, 3 Containment, eradication and recovery,
 4 Timeline, 5 Post-incident activity. Needs ``fpdf2`` (pip install fpdf2).
 """
 
 from __future__ import annotations
 
+from fastapi import APIRouter, HTTPException, Request, Response
 from fpdf import FPDF
+
+from microsoc import plugin_api
+
+router = APIRouter(tags=["reports"])
 
 
 def clean(text) -> str:
@@ -57,3 +64,90 @@ class Report(FPDF):
         self.cell(45, 6, clean(name))
         self.set_font("Helvetica", "", 10)
         self.multi_cell(0, 6, clean(value), new_x="LMARGIN", new_y="NEXT")
+
+
+def mitre_for(store, incident_id: int) -> list[dict]:
+    try:
+        from microsoc.plugins import mitre
+    except ImportError:
+        return []
+    return mitre.incident_techniques(store, incident_id)
+
+
+def build(store, incident_id: int) -> bytes:
+    inc = store.incident(incident_id)
+    if inc is None:
+        raise KeyError(incident_id)
+    detections = store.detections(incident_id, limit=50)
+    actions = store.actions(incident_id)
+    trail = store.audit_trail(incident_id)
+    verdicts = [f for f in store.feedback(limit=500) if f["incident_id"] == incident_id]
+
+    pdf = Report(incident_id)
+    pdf.h1(f"Incident #{inc['id']}: {inc['attack_type'].replace('_', ' ')} from {inc['src_ip']}")
+
+    pdf.h2("1. Summary")
+    pdf.field("Status", inc["status"].replace("_", " "))
+    pdf.field("Severity / risk", f"{inc['severity']} / {inc['risk_score']} of 100")
+    pdf.field("First seen", inc["created_at"])
+    pdf.field("Last updated", inc["updated_at"])
+    pdf.field("Detections", inc["detection_count"])
+    techniques = mitre_for(store, incident_id)
+    if techniques:
+        pdf.field("MITRE ATT&CK", ", ".join(f"{t['id']} {t['name']}" for t in techniques))
+    if inc.get("summary"):
+        pdf.ln(1)
+        pdf.para(inc["summary"])
+
+    pdf.h2("2. Detection and analysis")
+    if inc.get("reasoning"):
+        pdf.para("Agent reasoning: " + inc["reasoning"])
+        pdf.ln(1)
+    for d in detections[:15]:
+        summary = (d.get("explanation") or {}).get("summary") or "; ".join(d.get("evidence") or [])
+        pdf.para(f"{d['ts']}  {d['method']} {d['path']}  ({d['source']}, confidence {d['confidence']:.2f})", 9, bold=True)
+        pdf.para("Payload: " + (d.get("payload") or "")[:300], 9)
+        pdf.para(summary, 9)
+        pdf.ln(1)
+
+    pdf.h2("3. Containment, eradication and recovery")
+    if not actions:
+        pdf.para("No response actions were taken.")
+    for a in actions:
+        args = ", ".join(f"{k}={v}" for k, v in a["args"].items())
+        line = f"{a['tool']}({args}): {a['status']}"
+        if a.get("decided_by"):
+            line += f", decided by {a['decided_by']}"
+        pdf.para(line, 10, bold=True)
+        if a.get("reasoning"):
+            pdf.para(a["reasoning"], 9)
+        v = a.get("verification")
+        if v:
+            pdf.para(("Verified: " if v.get("verified") else "NOT verified: ") + str(v.get("check") or v.get("reason")), 9)
+        pdf.ln(1)
+
+    pdf.h2("4. Timeline")
+    for t in trail:
+        note = (t.get("details") or {}).get("note")
+        pdf.para(f"{t['ts']}  {t['actor']}: {t['event'].replace('_', ' ')}" + (f" - {note}" if note else ""), 8)
+
+    pdf.h2("5. Post-incident activity")
+    if verdicts:
+        for f in verdicts:
+            pdf.para(f"Analyst {f['analyst']} marked this incident as {f['verdict'].replace('_', ' ')}. {f.get('note') or ''}")
+    else:
+        pdf.para("No analyst verdict yet. Mark the incident as a true or false positive in the dashboard so "
+                 "MicroSOC can tune its rules.")
+    pdf.para("Lessons learned: review whether the detection rules and the response playbook handled this "
+             "incident well, and whether any false positive needs a rule exception.")
+    return bytes(pdf.output())
+
+
+@router.get("/reports/{incident_id}.pdf")
+def report(incident_id: int, request: Request):
+    try:
+        data = build(plugin_api.store(request), incident_id)
+    except KeyError:
+        raise HTTPException(404, "incident not found") from None
+    return Response(data, media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="microsoc-incident-{incident_id}.pdf"'})
