@@ -60,6 +60,10 @@ def _scan():
     return [(ip, "GET", f"/{random.choice(words)}{i}.php", {}, None, 0.05) for i in range(20)]
 
 
+def _distributed():
+    return [(f"203.0.113.{10 + i}", "GET", "/products", {"id": "1' or '1'='1"}, None, 0.4) for i in range(4)]
+
+
 SCENARIOS = {
     "normal": ("Normal shoppers browsing (should raise nothing)", _normal),
     "sqli": ("SQL injection, including an obfuscated payload", _sqli),
@@ -67,6 +71,7 @@ SCENARIOS = {
     "brute_force": ("Fast password guessing on /login", _brute_force),
     "low_and_slow": ("Slow brute force, one guess every ~8 s, about 85 s in total (under the 10-per-minute rule, caught by the session model)", _low_and_slow),
     "scan": ("Directory scan for hidden admin pages", _scan),
+    "distributed": ("Same SQL injection from 4 IPs in one subnet (campaign)", _distributed),
 }
 
 running: dict[str, asyncio.Task] = {}
