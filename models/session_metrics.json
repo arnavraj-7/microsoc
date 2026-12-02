@@ -1,0 +1,56 @@
+{
+  "per_class": {
+    "normal": {
+      "precision": 0.9995427526291724,
+      "recall": 0.9995427526291724,
+      "f1": 0.9995427526291724,
+      "n": 2187
+    },
+    "brute_force": {
+      "precision": 0.9983922829581994,
+      "recall": 1.0,
+      "f1": 0.999195494770716,
+      "n": 621
+    },
+    "scan": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "n": 602
+    },
+    "flood": {
+      "precision": 1.0,
+      "recall": 0.9983050847457627,
+      "f1": 0.9991518235793045,
+      "n": 590
+    }
+  },
+  "detection_rate": {
+    "brute_force": {
+      "model": 1.0,
+      "rules": 0.3252818035426731,
+      "n": 621
+    },
+    "scan": {
+      "model": 0.9983388704318937,
+      "rules": 0.02823920265780731,
+      "n": 602
+    },
+    "flood": {
+      "model": 0.9983050847457627,
+      "rules": 0.0,
+      "n": 590
+    },
+    "low_and_slow_brute_force": {
+      "model": 1.0,
+      "rules": 0.021621621621621623,
+      "n": 185
+    }
+  },
+  "normal_false_alarm_rate": {
+    "model": 0.0,
+    "rules": 0.0
+  },
+  "train_sessions": 16000,
+  "test_sessions": 4000
+}
