@@ -24,7 +24,7 @@ function AdaptivePanel({ data }) {
                 <td className="py-1 font-mono">{r.rule_id}</td><td>{r.tp}</td><td>{r.fp}</td>
                 <td>
                   <span className="inline-block h-1.5 rounded-full align-middle mr-2"
-                    style={{ width: `${r.weight * 60}px`, background: r.weight < 0.75 ? '#ff8a3d' : '#3ddc97' }} />
+                    style={{ width: `${r.weight * 60}px`, background: r.weight < 0.75 ? 'var(--sev-high)' : 'var(--ok)' }} />
                   {Math.round(r.weight * 100)}%
                 </td>
               </tr>
@@ -55,12 +55,12 @@ export default function ThreatIntel({ refreshKey, openIncident }) {
   const campaigns = graph?.campaigns || []
   return (
     <div className="grid gap-4 xl:grid-cols-[1.5fr_1fr]">
-      <Panel title={`Attack graph · last ${graph?.window_minutes ?? 30} min`}
-        right={<span className="text-[11px] text-dim">circles: attacker IPs, squares: targeted endpoints</span>}>
+      <Panel title={`Attack graph, last ${graph?.window_minutes ?? 30} minutes`}
+        right={<span className="text-xs text-dim">Circles are attacker IPs, squares are targeted pages</span>}>
         {graph ? (
           <Suspense fallback={<Empty>Loading…</Empty>}><AttackGraph graph={graph} highlight={focus?.ips} /></Suspense>
         ) : <Empty>Loading…</Empty>}
-        <div className="flex flex-wrap gap-3 mt-2 text-[11px] text-dim">
+        <div className="flex flex-wrap gap-3 mt-2 text-xs text-dim">
           {Object.entries(TYPE_COLOR).map(([k, c]) => (
             <span key={k} className="flex items-center gap-1"><span className="size-2 rounded-full" style={{ background: c }} />{ATTACK_LABEL[k]}</span>
           ))}
@@ -72,11 +72,11 @@ export default function ThreatIntel({ refreshKey, openIncident }) {
             <ul className="space-y-2">
               {campaigns.map((c) => (
                 <li key={c.id} onMouseEnter={() => setFocus(c)} onMouseLeave={() => setFocus(null)}
-                  className="rounded-lg border border-edge p-2.5 hover:border-pink-400/60">
-                  <div className="text-xs font-semibold text-pink-300">{KIND_LABEL[c.kind] || c.kind}</div>
+                  className="rounded-lg border border-edge p-2.5 hover:border-campaign/60">
+                  <div className="text-xs font-semibold text-campaign">{KIND_LABEL[c.kind] || c.kind}</div>
                   <div className="text-sm">{c.description}</div>
-                  <div className="text-[11px] text-dim mt-1">
-                    {c.attack_types.map((t) => ATTACK_LABEL[t] || t).join(', ')} · incidents{' '}
+                  <div className="text-xs text-dim mt-1">
+                    {c.attack_types.map((t) => ATTACK_LABEL[t] || t).join(', ')}, incidents{' '}
                     {c.incident_ids.map((id) => (
                       <button key={id} onClick={() => openIncident(id)} className="underline hover:text-ink mr-1">#{id}</button>
                     ))}

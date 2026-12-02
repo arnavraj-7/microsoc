@@ -1,1 +1,3 @@
-export const TYPE_COLOR = { sqli: '#ff4d5e', xss: '#ff8a3d', brute_force: '#f5c542', abnormal: '#4cc3ff' }
+// One colour per attack type. TYPE_TOKEN is the CSS variable name, TYPE_COLOR is ready to use in styles.
+export const TYPE_TOKEN = { sqli: '--sev-critical', xss: '--sev-high', brute_force: '--sev-medium', abnormal: '--sev-low' }
+export const TYPE_COLOR = Object.fromEntries(Object.entries(TYPE_TOKEN).map(([k, v]) => [k, `var(${v})`]))
