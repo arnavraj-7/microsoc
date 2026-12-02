@@ -1,14 +1,17 @@
 ﻿import { useMemo } from 'react'
-import {
-  Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis,
-} from 'recharts'
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, LabelList, XAxis, YAxis } from 'recharts'
+import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent } from '@/components/ui/chart'
 import { ATTACK_LABEL } from '../api'
+import { TYPE_COLOR } from './attackColors'
 import { Panel } from './ui'
 
 const BUCKET_MS = 10_000
 const WINDOW_MS = 5 * 60_000
-const tooltipStyle = { background: '#0f1623', border: '1px solid #22304a', borderRadius: 8, fontSize: 12 }
-const TYPE_COLOR = { sqli: '#ff4d5e', xss: '#ff8a3d', brute_force: '#f5c542', abnormal: '#4cc3ff' }
+const TRAFFIC = {
+  clean: { label: 'Clean', color: 'var(--sev-low)' },
+  threat: { label: 'Threat', color: 'var(--sev-critical)' },
+  blocked: { label: 'Blocked', color: 'var(--ok)' },
+}
 
 export function TrafficChart({ events }) {
   const data = useMemo(() => {
@@ -25,39 +28,55 @@ export function TrafficChart({ events }) {
   }, [events])
 
   return (
-    <Panel title="Traffic · last 5 min" className="h-full">
-      <ResponsiveContainer width="100%" height={190}>
-        <AreaChart data={data} margin={{ left: -20, right: 4, top: 4 }}>
-          <CartesianGrid stroke="#1b2740" vertical={false} />
-          <XAxis dataKey="label" tick={{ fill: '#7f8ea8', fontSize: 10 }} interval={5} />
-          <YAxis allowDecimals={false} tick={{ fill: '#7f8ea8', fontSize: 10 }} />
-          <Tooltip contentStyle={tooltipStyle} />
-          <Area type="monotone" dataKey="clean" stackId="1" stroke="#4cc3ff" fill="#4cc3ff" fillOpacity={0.15} isAnimationActive={false} />
-          <Area type="monotone" dataKey="threat" stackId="1" stroke="#ff4d5e" fill="#ff4d5e" fillOpacity={0.35} isAnimationActive={false} />
-          <Area type="monotone" dataKey="blocked" stackId="1" stroke="#3ddc97" fill="#3ddc97" fillOpacity={0.25} isAnimationActive={false} />
+    <Panel title="Traffic in the last 5 minutes" className="h-full">
+      <ChartContainer config={TRAFFIC} className="aspect-auto h-56 w-full">
+        <AreaChart data={data} margin={{ left: -24, right: 20, top: 8 }}>
+          <defs>
+            {Object.keys(TRAFFIC).map((k) => (
+              <linearGradient key={k} id={`fill-${k}`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={`var(--color-${k})`} stopOpacity={0.5} />
+                <stop offset="100%" stopColor={`var(--color-${k})`} stopOpacity={0.04} />
+              </linearGradient>
+            ))}
+          </defs>
+          <CartesianGrid vertical={false} strokeDasharray="3 5" />
+          <XAxis dataKey="label" tick={{ fill: 'var(--muted-foreground)' }} tickLine={false} axisLine={false} tickMargin={8} interval={5} />
+          <YAxis allowDecimals={false} tick={{ fill: 'var(--muted-foreground)' }} tickLine={false} axisLine={false} />
+          <ChartTooltip content={<ChartTooltipContent />} />
+          <ChartLegend content={<ChartLegendContent />} />
+          {Object.keys(TRAFFIC).map((k) => (
+            <Area key={k} type="monotone" dataKey={k} stroke={`var(--color-${k})`} strokeWidth={2}
+              fill={`url(#fill-${k})`} isAnimationActive={false} />
+          ))}
         </AreaChart>
-      </ResponsiveContainer>
+      </ChartContainer>
     </Panel>
   )
 }
+
+const DETECTIONS = { value: { label: 'Detections' } }
 
 export function AttackTypeChart({ stats }) {
   const byType = stats?.by_attack_type || {}
   const bySource = stats?.by_source || {}
   const data = Object.keys(ATTACK_LABEL).map((k) => ({ key: k, name: ATTACK_LABEL[k], value: byType[k] || 0 }))
+  const empty = data.every((d) => d.value === 0)
   return (
-    <Panel title="Detections by type" className="h-full"
-      right={<span className="text-[11px] text-dim">rule {bySource.rule || 0} · hybrid {bySource.hybrid || 0} · lstm-only {bySource.lstm || 0}</span>}>
-      <ResponsiveContainer width="100%" height={190}>
-        <BarChart data={data} layout="vertical" margin={{ left: 10, right: 16 }}>
-          <XAxis type="number" allowDecimals={false} tick={{ fill: '#7f8ea8', fontSize: 10 }} />
-          <YAxis type="category" dataKey="name" width={90} tick={{ fill: '#dbe4f3', fontSize: 12 }} />
-          <Tooltip contentStyle={tooltipStyle} cursor={{ fill: '#ffffff08' }} />
-          <Bar dataKey="value" radius={[0, 4, 4, 0]} isAnimationActive={false}>
+    <Panel title="Detections by type" className="h-full">
+      <ChartContainer config={DETECTIONS} className="aspect-auto h-48 w-full">
+        <BarChart data={data} layout="vertical" margin={{ left: 4, right: 28 }} barCategoryGap={10}>
+          <XAxis type="number" hide domain={[0, empty ? 1 : 'dataMax']} />
+          <YAxis type="category" dataKey="name" width={96} tick={{ fill: 'var(--muted-foreground)' }} tickLine={false} axisLine={false} />
+          <ChartTooltip cursor={false} content={<ChartTooltipContent hideLabel />} />
+          <Bar dataKey="value" radius={6} background={{ fill: 'var(--muted)', radius: 6 }} isAnimationActive={false}>
             {data.map((d) => <Cell key={d.key} fill={TYPE_COLOR[d.key]} />)}
+            <LabelList dataKey="value" position="right" fill="var(--foreground)" fontWeight={600} />
           </Bar>
         </BarChart>
-      </ResponsiveContainer>
+      </ChartContainer>
+      <p className="mt-2 text-xs text-dim">
+        Found by rules {bySource.rule || 0}, rules and model {bySource.hybrid || 0}, model only {bySource.lstm || 0}
+      </p>
     </Panel>
   )
 }
