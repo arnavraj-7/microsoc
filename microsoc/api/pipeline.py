@@ -12,8 +12,10 @@ from typing import Any
 from fastapi import WebSocket
 
 from microsoc.agent.graph import ResponseAgent
-from microsoc.agent.risk import SEVERITY_RANK, risk_score, severity_for
-from microsoc.detection.hybrid import HybridDetector
+from microsoc.agent.risk import SEVERITY_RANK, assess
+from microsoc.adaptive import AdaptiveLearner
+from microsoc.correlation import Correlator
+from microsoc.detection.hybrid import REPORT_THRESHOLD, HybridDetector
 from microsoc.events import Event
 from microsoc.parser import parse_line
 from microsoc.store import Store
@@ -52,11 +54,16 @@ class Broadcaster:
 
 
 class Pipeline:
-    def __init__(self, store: Store, detector: HybridDetector, agent: ResponseAgent, broadcaster: Broadcaster):
+    def __init__(self, store: Store, detector: HybridDetector, agent: ResponseAgent, broadcaster: Broadcaster,
+                 learner: AdaptiveLearner | None = None):
         self.store, self.detector, self.agent, self.bus = store, detector, agent, broadcaster
+        self.learner = learner or AdaptiveLearner(store)
         self.events_total = 0
         self.blocked_requests = 0
         self.recent: deque[dict] = deque(maxlen=200)
+        self.correlator = Correlator(store)
+        self._campaigns: dict[str, set[int]] = {}
+        self._corr_task: asyncio.Task | None = None
         self._running: set[int] = set()
         self._tasks: set[asyncio.Task] = set()
 
@@ -78,6 +85,7 @@ class Pipeline:
             return
 
         detections = await asyncio.to_thread(self.detector.inspect, event)
+        detections = [d for d in self.learner.adjust(detections) if d.confidence >= REPORT_THRESHOLD]
         if detections:
             item["verdict"] = "threat"
             item["attack_types"] = sorted({d.attack_type.value for d in detections})
@@ -89,13 +97,44 @@ class Pipeline:
             await self.bus.send("detection", {**det.to_dict(), "incident_id": incident_id})
             if is_new or self._escalated(incident_id):
                 self._schedule_run(incident_id)
+        if detections:
+            self._request_correlation()
 
-    def _escalated(self, incident_id: int) -> bool:
+    def _escalated(self, incident_id: int, campaigns: list[dict] | None = None) -> bool:
         inc = self.store.incident(incident_id)
         if inc is None or inc["status"] != "open" or incident_id in self._running:
             return False
-        new_sev = severity_for(risk_score(inc["attack_type"], inc["max_confidence"], inc["detection_count"]))
+        new_sev = assess(inc, campaigns=campaigns)["severity"]
         return SEVERITY_RANK[new_sev] > SEVERITY_RANK[inc["severity"]]
+
+    # ------------------------------------------------------------------ correlation
+    def _request_correlation(self) -> None:
+        """Correlate at most about once a second, shortly after new detections."""
+        if self._corr_task is None or self._corr_task.done():
+            self._corr_task = asyncio.create_task(self._correlate(delay=0.5))
+
+    async def _correlate(self, delay: float = 0.0) -> None:
+        await asyncio.sleep(delay)
+        try:
+            result = await asyncio.to_thread(self.correlator.analyze)
+        except Exception:
+            log.exception("correlation failed")
+            return
+        for camp in result["campaigns"]:
+            known = self._campaigns.setdefault(camp["id"], set())
+            new = set(camp["incident_ids"]) - known
+            if not new:
+                continue
+            first_time = not known
+            known |= new
+            for inc_id in sorted(new):
+                self.store.audit("correlator", "campaign_linked", inc_id, campaign=camp["id"],
+                                 description=camp["description"], ips=camp["ips"][:20])
+                linked = [c for c in result["campaigns"] if inc_id in c["incident_ids"]]
+                if self._escalated(inc_id, linked):
+                    self._schedule_run(inc_id)
+            if first_time:
+                await self.bus.send("campaign", camp)
 
     # ------------------------------------------------------------------ agent
     def _spawn(self, coro) -> None:
