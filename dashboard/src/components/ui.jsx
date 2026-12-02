@@ -1,29 +1,35 @@
+import { Badge } from '@/components/ui/badge'
+import { Card, CardContent, CardTitle } from '@/components/ui/card'
+import { cn } from '@/lib/utils'
 import { SEVERITY_COLOR } from '../api'
 
+/** A card with a title row. `right` is shown at the end of that row. */
 export function Panel({ title, right, children, className = '' }) {
   return (
-    <section className={`rounded-xl border border-edge bg-panel/90 backdrop-blur flex flex-col min-h-0 ${className}`}>
+    <Card className={cn('min-h-0 min-w-0 gap-0 py-0 shadow-xs', className)}>
       {title && (
-        <header className="flex items-center justify-between px-4 py-2.5 border-b border-edge">
-          <h2 className="text-xs font-semibold uppercase tracking-widest text-dim">{title}</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2 px-5 pt-4">
+          <CardTitle className="text-sm">{title}</CardTitle>
           {right}
-        </header>
+        </div>
       )}
-      <div className="p-4 min-h-0 flex-1">{children}</div>
-    </section>
+      <CardContent className="min-h-0 flex-1 px-5 py-4">{children}</CardContent>
+    </Card>
   )
+}
+
+export function SectionTitle({ children }) {
+  return <h3 className="mb-2 text-xs font-semibold text-dim">{children}</h3>
 }
 
 export function SeverityBadge({ severity }) {
   const color = SEVERITY_COLOR[severity] || 'var(--color-dim)'
   return (
-    <span
-      className="inline-flex items-center gap-1.5 rounded px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide"
-      style={{ color, background: `color-mix(in srgb, ${color} 14%, transparent)` }}
-    >
+    <Badge variant="outline" className="border-transparent font-semibold capitalize"
+      style={{ color, background: `color-mix(in srgb, ${color} 13%, transparent)` }}>
       <span className="size-1.5 rounded-full" style={{ background: color }} />
       {severity}
-    </span>
+    </Badge>
   )
 }
 
@@ -44,12 +50,12 @@ const STATUS_STYLE = {
 
 export function Status({ value }) {
   return (
-    <span className={`text-xs font-medium ${STATUS_STYLE[value] || 'text-dim'}`}>
+    <span className={cn('text-xs font-medium whitespace-nowrap', STATUS_STYLE[value] || 'text-dim')}>
       {String(value).replaceAll('_', ' ')}
     </span>
   )
 }
 
 export function Empty({ children }) {
-  return <p className="text-sm text-dim py-6 text-center">{children}</p>
+  return <p className="py-8 text-center text-sm text-dim">{children}</p>
 }
