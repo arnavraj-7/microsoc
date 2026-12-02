@@ -1,0 +1,29 @@
+# docker compose up --build   ->  dashboard http://localhost:8000, demo shop http://localhost:5000
+# Both containers share /app/data (SQLite: incidents + firewall) and /app/logs (access log).
+
+x-common: &common
+  build: .
+  image: microsoc
+  volumes:
+    - soc-data:/app/data
+    - soc-logs:/app/logs
+  environment:
+    MICROSOC_DEMO_APP_URL: http://demo:5000
+
+services:
+  demo:
+    <<: *common
+    command: ["flask", "--app", "demo_app.app", "run", "--host", "0.0.0.0", "--port", "5000"]
+    ports: ["5000:5000"]
+
+  backend:
+    <<: *common
+    env_file:
+      - path: .env
+        required: false
+    ports: ["8000:8000"]
+    depends_on: [demo]
+
+volumes:
+  soc-data:
+  soc-logs:

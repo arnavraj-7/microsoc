@@ -1,0 +1,17 @@
+.git
+.venv
+venv
+**/__pycache__
+.pytest_cache
+data
+logs
+abstract
+docs
+tests
+.env
+.env.*
+dashboard/node_modules
+dashboard/dist
+models/*.pt
+!models/payload_lstm.pt
+!models/session_lstm.pt
