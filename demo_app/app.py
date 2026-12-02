@@ -134,5 +134,21 @@ def health():
     return {"ok": True}
 
 
+def _register_plugins() -> None:
+    """Register every blueprint ``bp`` found in demo_app/plugins/ (honeypot, ...)."""
+    import importlib
+    import pkgutil
+
+    from demo_app import plugins
+
+    for info in pkgutil.iter_modules(plugins.__path__):
+        mod = importlib.import_module(f"demo_app.plugins.{info.name}")
+        if hasattr(mod, "bp"):
+            app.register_blueprint(mod.bp)
+
+
+_register_plugins()
+
+
 if __name__ == "__main__":
     app.run(host="127.0.0.1", port=int(os.environ.get("DEMO_APP_PORT", 5000)))

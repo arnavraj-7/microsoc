@@ -26,17 +26,29 @@ class Broadcaster:
 
     def __init__(self):
         self.clients: set[WebSocket] = set()
+        self.listeners: list = []  # in-process subscribers (plugins)
+
+    def subscribe(self, callback) -> None:
+        """``callback(kind, data)`` (sync or async) is called for every update."""
+        self.listeners.append(callback)
 
     async def send(self, kind: str, data: Any) -> None:
         message = json.dumps({"type": kind, "data": data}, default=str)
         dead = []
-        for ws in self.clients:
+        for ws in list(self.clients):
             try:
                 await ws.send_text(message)
             except Exception:
                 dead.append(ws)
         for ws in dead:
             self.clients.discard(ws)
+        for callback in self.listeners:
+            try:
+                result = callback(kind, data)
+                if asyncio.iscoroutine(result):
+                    await result
+            except Exception:
+                log.exception("listener %s failed on %s", getattr(callback, "__module__", callback), kind)
 
 
 class Pipeline:
@@ -107,7 +119,14 @@ class Pipeline:
             self.store.audit("agent", "run_error", incident_id)
         finally:
             self._running.discard(incident_id)
-        await self.bus.send("incident", self.store.incident(incident_id))
+        await self._announce(incident_id)
+
+    async def _announce(self, incident_id: int) -> None:
+        inc = self.store.incident(incident_id)
+        await self.bus.send("incident", inc)
+        pending = self.store.actions(incident_id, status="awaiting_approval")
+        if pending:
+            await self.bus.send("approval_requested", {"incident": inc, "actions": pending})
 
     async def decide(self, action_id: int, approve: bool, analyst: str, note: str) -> dict:
         action = self.agent.decide(action_id, approve, analyst, note)
@@ -126,7 +145,7 @@ class Pipeline:
             self.store.audit("agent", "resume_error", incident_id)
         finally:
             self._running.discard(incident_id)
-        await self.bus.send("incident", self.store.incident(incident_id))
+        await self._announce(incident_id)
 
     # ------------------------------------------------------------------ log tailing
     async def tail(self, path: Path, from_start: bool = False, poll: float = 0.5) -> None:

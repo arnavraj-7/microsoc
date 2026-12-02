@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from pydantic import BaseModel, Field
 
+from microsoc import plugin_api
 from microsoc.agent.graph import ResponseAgent
 from microsoc.agent.tools import ToolClient
 from microsoc.api.pipeline import Broadcaster, Pipeline
@@ -41,17 +42,27 @@ async def lifespan(app: FastAPI):
         pipeline = Pipeline(store, detector, agent, Broadcaster())
         app.state.store, app.state.pipeline, app.state.detector = store, pipeline, detector
         app.state.tools = ToolClient(store)
+        ctx = plugin_api.PluginContext(app, store, pipeline, detector, app.state.tools)
+        await plugin_api.start(ctx, PLUGINS)
         tail_task = asyncio.create_task(pipeline.tail(ACCESS_LOG, from_start=TAIL_FROM_START))
-        logging.getLogger("microsoc").info("MicroSOC up: detector=%s, tailing %s", detector.mode, ACCESS_LOG)
+        logging.getLogger("microsoc").info("MicroSOC up: detector=%s, plugins=%s, tailing %s", detector.mode,
+                                           [p.__name__.rsplit(".", 1)[-1] for p in PLUGINS], ACCESS_LOG)
         try:
             yield
         finally:
             tail_task.cancel()
+            await plugin_api.stop(ctx, PLUGINS)
 
 
-app = FastAPI(title="MicroSOC", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="MicroSOC", version="0.2.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
                    allow_methods=["*"], allow_headers=["*"])
+
+# Optional features (microsoc/plugins/*). Routers must be added before the dashboard mount below.
+PLUGINS = plugin_api.discover()
+for _plugin in PLUGINS:
+    if hasattr(_plugin, "router"):
+        app.include_router(_plugin.router, prefix="/api")
 
 
 def _store(): return app.state.store  # noqa: E704
@@ -66,6 +77,11 @@ class Decision(BaseModel):
 
 class IngestBody(BaseModel):
     lines: list[str] = Field(max_length=5000)
+
+
+@app.get("/api/plugins")
+def plugins():
+    return [p.__name__.rsplit(".", 1)[-1] for p in PLUGINS]
 
 
 @app.get("/api/stats")

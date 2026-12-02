@@ -72,12 +72,21 @@ class RuleEngine:
         self._failed_logins: dict[str, deque[datetime]] = defaultdict(deque)
         self._not_found: dict[str, deque[tuple[datetime, str]]] = defaultdict(deque)
         self._last_alert: dict[tuple[str, str], datetime] = {}
+        self.extra_signatures: list[Signature] = []
+
+    def add_signature(self, rule_id: str, attack_type: AttackType, regex: str, confidence: float,
+                      description: str) -> None:
+        """Register an extra signature at runtime (used by plugins)."""
+        self.extra_signatures.append(_sig(rule_id, attack_type, regex, confidence, description))
+
+    @property
+    def signatures(self) -> list[Signature]:
+        return SIGNATURES + self.extra_signatures
 
     # ---------------- signature rules ----------------
-    @staticmethod
-    def match_signatures(event: Event) -> list[Signature]:
+    def match_signatures(self, event: Event) -> list[Signature]:
         payload = event.payload
-        return [sig for sig in SIGNATURES if sig.pattern.search(payload)]
+        return [sig for sig in self.signatures if sig.pattern.search(payload)]
 
     def _signature_detections(self, event: Event) -> list[Detection]:
         hits = self.match_signatures(event)

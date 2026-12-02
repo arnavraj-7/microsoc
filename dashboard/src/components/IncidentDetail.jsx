@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, ATTACK_LABEL, time } from '../api'
+import { Slot } from '../features/registry'
 import ActionButtons from './ActionButtons'
 import { Empty, Panel, SeverityBadge, Status } from './ui'
 
@@ -50,6 +51,8 @@ export default function IncidentDetail({ incidentId, refreshKey, analyst, onChan
             <p className="text-xs text-dim"><b className="text-ink/80">Reasoning:</b> {inc.reasoning}</p>
           </div>
         )}
+
+        <Slot name="incident" incident={inc} detections={detections} actions={actions} />
 
         <div>
           <h3 className="text-[11px] uppercase tracking-widest text-dim mb-2">Response actions</h3>

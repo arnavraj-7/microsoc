@@ -7,6 +7,7 @@ import FirewallPanel from './components/FirewallPanel'
 import IncidentDetail from './components/IncidentDetail'
 import Incidents from './components/Incidents'
 import StatTiles from './components/StatTiles'
+import { tabFeatures } from './features/registry'
 
 export default function App() {
   const [stats, setStats] = useState(null)
@@ -17,6 +18,7 @@ export default function App() {
   const [alerts, setAlerts] = useState([])
   const [selected, setSelected] = useState(null)
   const [refreshKey, setRefreshKey] = useState(0)
+  const [tab, setTab] = useState('overview')
   const [analyst, setAnalyst] = useState(() => localStorage.getItem('analyst') || 'analyst')
   const timer = useRef(null)
 
@@ -48,6 +50,15 @@ export default function App() {
 
   useEffect(() => { localStorage.setItem('analyst', analyst) }, [analyst])
 
+  const openIncident = useCallback((id) => { setSelected(id); setTab('overview') }, [])
+  const shared = { stats, events, incidents, analyst, refreshKey, refresh, openIncident }
+
+  const tabs = [
+    { id: 'overview', label: 'Overview' },
+    ...tabFeatures.map((f) => ({ id: f.id, label: f.tab, Component: f.Component })),
+  ]
+  const active = tabs.find((t) => t.id === tab) || tabs[0]
+
   return (
     <div className="mx-auto max-w-[1600px] p-4 md:p-6 space-y-4">
       <header className="flex flex-wrap items-center justify-between gap-3">
@@ -64,24 +75,42 @@ export default function App() {
         </label>
       </header>
 
-      <StatTiles stats={stats} />
+      {tabs.length > 1 && (
+        <nav className="flex flex-wrap gap-1 border-b border-edge">
+          {tabs.map((t) => (
+            <button key={t.id} onClick={() => setTab(t.id)}
+              className={`px-3 py-2 text-sm -mb-px border-b-2 ${t.id === active.id
+                ? 'border-sev-low text-ink' : 'border-transparent text-dim hover:text-ink'}`}>
+              {t.label}
+            </button>
+          ))}
+        </nav>
+      )}
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <TrafficChart events={events} />
-        <AttackTypeChart stats={stats} />
-      </div>
+      {active.id === 'overview' ? (
+        <>
+          <StatTiles stats={stats} />
 
-      <div className="grid gap-4 xl:grid-cols-[1.4fr_1fr]">
-        <div className="space-y-4 min-w-0">
-          <ApprovalQueue pending={pending} analyst={analyst} onDone={refresh} onSelect={setSelected} />
-          <Incidents incidents={incidents} selected={selected} onSelect={setSelected} />
-          <EventFeed events={events} connected={connected} />
-        </div>
-        <div className="space-y-4 min-w-0">
-          <IncidentDetail key={selected} incidentId={selected} refreshKey={refreshKey} analyst={analyst} onChanged={refresh} />
-          <FirewallPanel firewall={firewall} alerts={alerts} />
-        </div>
-      </div>
+          <div className="grid gap-4 lg:grid-cols-2">
+            <TrafficChart events={events} />
+            <AttackTypeChart stats={stats} />
+          </div>
+
+          <div className="grid gap-4 xl:grid-cols-[1.4fr_1fr]">
+            <div className="space-y-4 min-w-0">
+              <ApprovalQueue pending={pending} analyst={analyst} onDone={refresh} onSelect={setSelected} />
+              <Incidents incidents={incidents} selected={selected} onSelect={setSelected} />
+              <EventFeed events={events} connected={connected} />
+            </div>
+            <div className="space-y-4 min-w-0">
+              <IncidentDetail key={selected} incidentId={selected} refreshKey={refreshKey} analyst={analyst} onChanged={refresh} />
+              <FirewallPanel firewall={firewall} alerts={alerts} />
+            </div>
+          </div>
+        </>
+      ) : (
+        <active.Component {...shared} />
+      )}
     </div>
   )
 }
