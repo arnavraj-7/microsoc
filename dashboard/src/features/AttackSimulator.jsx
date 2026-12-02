@@ -3,6 +3,7 @@ import { Panel } from '../components/ui'
 
 function AttackSimulator() {
   const [scenarios, setScenarios] = useState([])
+  const [log, setLog] = useState([])
 
   const load = () => fetch('/api/simulate').then((r) => r.json()).then(setScenarios).catch(() => {})
   useEffect(() => {
@@ -12,7 +13,9 @@ function AttackSimulator() {
   }, [])
 
   const launch = async (name) => {
-    await fetch(`/api/simulate/${name}`, { method: 'POST' })
+    const r = await fetch(`/api/simulate/${name}`, { method: 'POST' })
+    const body = await r.json()
+    setLog((l) => [`${new Date().toLocaleTimeString()} ${r.ok ? 'started' : 'failed'}: ${name}${r.ok ? '' : ` (${body.detail})`}`, ...l].slice(0, 20))
     load()
   }
 
@@ -30,6 +33,9 @@ function AttackSimulator() {
           </div>
         ))}
       </div>
+      {log.length > 0 && (
+        <ul className="mt-4 text-xs font-mono text-dim space-y-0.5">{log.map((l, i) => <li key={i}>{l}</li>)}</ul>
+      )}
     </Panel>
   )
 }
