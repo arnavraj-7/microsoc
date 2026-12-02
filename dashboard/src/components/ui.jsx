@@ -37,12 +37,15 @@ const STATUS_STYLE = {
   approved: 'text-sev-low',
   rejected: 'text-dim',
   failed: 'text-sev-critical',
+  contained: 'text-ok',
+  false_positive: 'text-dim',
+  rolled_back: 'text-dim',
 }
 
 export function Status({ value }) {
   return (
     <span className={`text-xs font-medium ${STATUS_STYLE[value] || 'text-dim'}`}>
-      {String(value).replace('_', ' ')}
+      {String(value).replaceAll('_', ' ')}
     </span>
   )
 }

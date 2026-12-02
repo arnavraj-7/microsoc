@@ -26,6 +26,12 @@ export const api = {
       body: JSON.stringify({ approve, analyst, note }),
     }),
   report: (id) => request(`/api/incidents/${id}/report`, { method: 'POST' }),
+  feedback: (id, verdict, analyst, note = '') =>
+    request(`/api/incidents/${id}/feedback`, { method: 'POST', body: JSON.stringify({ verdict, analyst, note }) }),
+  correlation: () => request('/api/correlation'),
+  adaptive: () => request('/api/adaptive'),
+  health: () => request('/api/health'),
+  ask: (question) => request('/api/copilot', { method: 'POST', body: JSON.stringify({ question }) }),
 }
 
 /** Subscribe to the backend WebSocket; reconnects automatically. */

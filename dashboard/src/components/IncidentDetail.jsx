@@ -2,13 +2,24 @@ import { useEffect, useState } from 'react'
 import { api, ATTACK_LABEL, time } from '../api'
 import { Slot } from '../features/registry'
 import ActionButtons from './ActionButtons'
+import { AGENT_STYLE, AgentNotes, FeedbackButtons, RiskBreakdown } from './AgentNotes'
+import Explanation from './Explanation'
 import { Empty, Panel, SeverityBadge, Status } from './ui'
 
 const ACTOR_COLOR = {
   detector: 'bg-sev-medium',
   agent: 'bg-sev-low',
   analyst: 'bg-sev-high',
-  verifier: 'bg-ok',
+  ...Object.fromEntries(Object.entries(AGENT_STYLE).map(([k, v]) => [k, v.color])),
+}
+
+function Section({ title, children }) {
+  return (
+    <div>
+      <h3 className="text-[11px] uppercase tracking-widest text-dim mb-2">{title}</h3>
+      {children}
+    </div>
+  )
 }
 
 export default function IncidentDetail({ incidentId, refreshKey, analyst, onChanged }) {
@@ -25,14 +36,14 @@ export default function IncidentDetail({ incidentId, refreshKey, analyst, onChan
   if (!incidentId) return <Panel title="Incident detail"><Empty>Select an incident to investigate.</Empty></Panel>
   if (!data) return <Panel title="Incident detail"><Empty>Loading…</Empty></Panel>
 
-  const { incident: inc, detections, actions, timeline } = data
+  const { incident: inc, detections, actions, timeline, campaigns = [] } = data
   return (
     <Panel
       title={`Incident #${inc.id}`}
       right={
-        <button onClick={() => api.report(inc.id).then((r) => setReport(r.report))}
+        <button onClick={() => (inc.report ? setReport(inc.report) : api.report(inc.id).then((r) => setReport(r.report)))}
           className="text-xs rounded-md border border-edge px-2.5 py-1 hover:bg-panel-2">
-          Generate report
+          {report ? 'Report below' : 'Show report'}
         </button>
       }
     >
@@ -45,6 +56,16 @@ export default function IncidentDetail({ incidentId, refreshKey, analyst, onChan
           <Status value={inc.status} />
         </div>
 
+        {campaigns.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {campaigns.map((c) => (
+              <span key={c.id} className="rounded-full border border-pink-400/50 bg-pink-400/10 px-2 py-0.5 text-[11px] text-pink-300">
+                campaign · {c.description}
+              </span>
+            ))}
+          </div>
+        )}
+
         {inc.summary && (
           <div className="rounded-lg bg-panel-2 p-3 space-y-1.5">
             <p>{inc.summary}</p>
@@ -54,9 +75,16 @@ export default function IncidentDetail({ incidentId, refreshKey, analyst, onChan
 
         <Slot name="incident" incident={inc} detections={detections} actions={actions} />
 
-        <div>
-          <h3 className="text-[11px] uppercase tracking-widest text-dim mb-2">Response actions</h3>
-          {actions.length === 0 ? <p className="text-dim text-xs">Agent is analysing…</p> : (
+        <Section title="Agent team">
+          <AgentNotes timeline={timeline} />
+        </Section>
+
+        <Section title="Risk breakdown">
+          <RiskBreakdown timeline={timeline} />
+        </Section>
+
+        <Section title="Response actions">
+          {actions.length === 0 ? <p className="text-dim text-xs">Agents are analysing…</p> : (
             <ul className="space-y-2">
               {[...actions].reverse().map((a) => (
                 <li key={a.id} className="rounded-lg border border-edge p-2.5">
@@ -72,46 +100,49 @@ export default function IncidentDetail({ incidentId, refreshKey, analyst, onChan
                       {a.verification.verified ? '✓ verified' : '✗ not verified'}: {a.verification.check || a.verification.reason}
                       {a.verification.probe === 'sent' && ` (probe → HTTP ${a.verification.status_code})`}
                       {a.verification.probe === 'skipped' && ' (live probe skipped)'}
+                      {a.verification.retried && ' · after retry'}
                     </p>
                   )}
                 </li>
               ))}
             </ul>
           )}
-        </div>
+        </Section>
 
-        <div>
-          <h3 className="text-[11px] uppercase tracking-widest text-dim mb-2">Evidence ({detections.length})</h3>
-          <ul className="space-y-1.5 max-h-48 overflow-auto">
+        <Section title="Analyst verdict">
+          <FeedbackButtons incident={inc} analyst={analyst} onDone={onChanged} />
+        </Section>
+
+        <Section title={`Evidence (${detections.length})`}>
+          <ul className="space-y-1.5 max-h-96 overflow-auto">
             {detections.slice(-10).reverse().map((d) => (
-              <li key={d.id} className="rounded bg-panel-2 px-2.5 py-1.5">
-                <div className="font-mono text-xs break-all">{d.method} {d.payload}</div>
-                <div className="text-[11px] text-dim mt-0.5">
-                  {d.source} · conf {d.confidence.toFixed(2)} · {(d.evidence || []).join(' | ')}
+              <li key={d.id} className="rounded bg-panel-2 px-2.5 py-1.5 space-y-1">
+                <Explanation detection={d} />
+                <div className="text-[11px] text-dim">
+                  {d.source} · conf {d.confidence.toFixed(2)} · {(d.rule_ids || []).join(', ')}
                 </div>
               </li>
             ))}
           </ul>
-        </div>
+        </Section>
 
-        <div>
-          <h3 className="text-[11px] uppercase tracking-widest text-dim mb-2">Timeline (audit trail)</h3>
+        <Section title="Timeline (audit trail)">
           <ol className="relative border-l border-edge ml-1.5 space-y-2">
             {timeline.map((t) => (
               <li key={t.id} className="ml-4">
                 <span className={`absolute -left-[5px] mt-1.5 size-2.5 rounded-full ${ACTOR_COLOR[t.actor] || 'bg-dim'}`} />
                 <div className="text-xs">
                   <span className="text-dim tabular-nums">{time(t.ts)}</span>{' '}
-                  <span className="font-semibold">{t.actor}</span>{' '}
+                  <span className="font-semibold">{t.actor.replaceAll('_', ' ')}</span>{' '}
                   <span>{t.event.replaceAll('_', ' ')}</span>
                 </div>
               </li>
             ))}
           </ol>
-        </div>
+        </Section>
 
         {report && (
-          <pre className="whitespace-pre-wrap rounded-lg bg-black/40 p-3 text-xs font-mono max-h-64 overflow-auto">{report}</pre>
+          <pre className="whitespace-pre-wrap rounded-lg bg-black/40 p-3 text-xs font-mono max-h-80 overflow-auto">{report}</pre>
         )}
       </div>
     </Panel>

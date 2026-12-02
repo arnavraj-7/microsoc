@@ -6,7 +6,9 @@ import EventFeed from './components/EventFeed'
 import FirewallPanel from './components/FirewallPanel'
 import IncidentDetail from './components/IncidentDetail'
 import Incidents from './components/Incidents'
+import Copilot from './components/Copilot'
 import StatTiles from './components/StatTiles'
+import ThreatIntel from './components/ThreatIntel'
 import { tabFeatures } from './features/registry'
 
 export default function App() {
@@ -19,6 +21,7 @@ export default function App() {
   const [selected, setSelected] = useState(null)
   const [refreshKey, setRefreshKey] = useState(0)
   const [tab, setTab] = useState('overview')
+  const [health, setHealth] = useState(null)
   const [analyst, setAnalyst] = useState(() => localStorage.getItem('analyst') || 'analyst')
   const timer = useRef(null)
 
@@ -44,6 +47,7 @@ export default function App() {
   useEffect(() => {
     refresh()
     api.events().then(setEvents).catch(() => {})
+    api.health().then(setHealth).catch(() => {})
     const poll = setInterval(refresh, 5000)
     return () => clearInterval(poll)
   }, [refresh])
@@ -55,6 +59,8 @@ export default function App() {
 
   const tabs = [
     { id: 'overview', label: 'Overview' },
+    { id: 'intel', label: 'Threat intel', Component: ThreatIntel },
+    { id: 'copilot', label: 'Copilot', Component: Copilot },
     ...tabFeatures.map((f) => ({ id: f.id, label: f.tab, Component: f.Component })),
   ]
   const active = tabs.find((t) => t.id === tab) || tabs[0]
@@ -68,6 +74,13 @@ export default function App() {
           </h1>
           <p className="text-xs text-dim">Agentic AI-powered security operations center</p>
         </div>
+        {health && (
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-dim">
+            <span>detector <b className="text-ink">{health.detector}</b></span>
+            <span>planner <b className="text-ink">{health.llm}</b></span>
+            <span>demo app <b className={health.demo_app === 'up' ? 'text-ok' : 'text-sev-high'}>{health.demo_app.split(' ')[0]}</b></span>
+          </div>
+        )}
         <label className="flex items-center gap-2 text-xs text-dim">
           Analyst
           <input value={analyst} onChange={(e) => setAnalyst(e.target.value)}
