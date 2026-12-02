@@ -8,6 +8,7 @@ source IP. If no LLM is configured, or the call fails, a deterministic playbook 
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -20,6 +21,8 @@ log = logging.getLogger(__name__)
 ALLOWED_TOOLS = ("send_alert", "rate_limit", "block_ip")
 CRITICAL_TOOLS = {"block_ip"}  # always require human approval
 GROQ_MODEL = os.environ.get("MICROSOC_LLM_MODEL", "llama-3.3-70b-versatile")
+FALLBACK_MODEL = os.environ.get("MICROSOC_LLM_FALLBACK", "llama-3.1-8b-instant")
+LLM_TIMEOUT = float(os.environ.get("MICROSOC_LLM_TIMEOUT", "20"))
 
 
 class PlannedAction(BaseModel):
@@ -40,11 +43,17 @@ Given an incident and its evidence, decide the response. Available tools:
 - rate_limit(ip, requests_per_minute): throttle an IP
 - block_ip(ip, reason, duration_minutes): block an IP (requires human approval)
 
+The "investigation" section comes from the Investigator and Risk Assessor agents: IP reputation,
+earlier incidents from the same IP, campaigns this incident belongs to (several IPs on one target,
+one IP using several attack types, one subnet) and the risk breakdown. If "uncertain" is true, a
+human reviews every containment action, so propose what you would do and say what is uncertain.
+
 Rules:
 - Always include exactly one send_alert.
 - Only act on the incident's source IP.
-- Prefer the least disruptive action that contains the threat; block only for high risk or repeated attacks.
-- Base reasoning strictly on the evidence given; do not invent facts.
+- Prefer the least disruptive action that contains the threat; block only for high risk, repeated
+  attacks, bad reputation or campaign membership.
+- Base reasoning strictly on the evidence given; cite it (rule ids, model output, reputation). Do not invent facts.
 Reply in the requested JSON schema."""
 
 
@@ -78,9 +87,12 @@ def playbook_plan(incident: dict, detections: list[dict]) -> ResponsePlan:
             actions.append(PlannedAction(tool="block_ip", args={"ip": ip, "reason": "abnormal activity", "duration_minutes": 60},
                                          why=f"Risk {risk}/100 is high enough to block."))
 
+    why = next(((d.get("explanation") or {}).get("summary") for d in reversed(detections)
+                if (d.get("explanation") or {}).get("summary")), None)
     return ResponsePlan(
         summary=f"{count} {label} detection(s) from {ip}; severity {sev} (risk {risk}/100).",
-        reasoning="Playbook decision based on: " + ("; ".join(evidence) if evidence else "detector output"),
+        reasoning=(why + " " if why else "") + "Playbook decision based on: "
+        + ("; ".join(evidence) if evidence else "detector output"),
         actions=actions,
     )
 
@@ -121,28 +133,47 @@ def validate_plan(plan: ResponsePlan, incident: dict) -> ResponsePlan:
     return plan
 
 
-def _llm():
+def _llms() -> list[tuple[str, object]]:
+    """Primary and fallback models. Groq rate limits are per model, so the small model is a
+    real fallback when the big one is throttled."""
     if not os.environ.get("GROQ_API_KEY"):
-        return None
+        return []
     from langchain_groq import ChatGroq
 
-    return ChatGroq(model=GROQ_MODEL, temperature=0).with_structured_output(ResponsePlan)
+    return [(m, ChatGroq(model=m, temperature=0, max_retries=0).with_structured_output(ResponsePlan))
+            for m in dict.fromkeys([GROQ_MODEL, FALLBACK_MODEL])]
 
 
-async def make_plan(incident: dict, detections: list[dict]) -> tuple[ResponsePlan, str]:
-    """Return (validated plan, planner name)."""
-    llm = _llm()
-    if llm is not None:
-        brief = {
-            "incident": {k: incident[k] for k in ("id", "src_ip", "attack_type", "severity", "risk_score",
-                                                  "detection_count", "max_confidence")},
-            "evidence": [{"request": f"{d['method']} {d['payload'][:300]}", "detector": d["source"],
-                          "confidence": round(d["confidence"], 2), "findings": d["evidence"]}
-                         for d in detections[:8]],
-        }
+_plan_cache: dict[str, ResponsePlan] = {}
+
+
+async def make_plan(incident: dict, detections: list[dict], context: dict | None = None) -> tuple[ResponsePlan, str]:
+    """Return (validated plan, planner name). Tries each LLM, then the playbook."""
+    context = context or {}
+    brief = {
+        "incident": {k: incident[k] for k in ("id", "src_ip", "attack_type", "severity", "risk_score",
+                                              "detection_count", "max_confidence")},
+        "investigation": {k: context.get(k) for k in ("reputation", "history", "campaigns", "risk_breakdown",
+                                                      "uncertain", "uncertain_reasons")},
+        "evidence": [{"request": f"{d['method']} {d['payload'][:300]}", "detector": d["source"],
+                      "confidence": round(d["confidence"], 2), "findings": d["evidence"],
+                      "explanation": (d.get("explanation") or {}).get("summary")}
+                     for d in detections[:8]],
+    }
+    key = json.dumps([brief["incident"]["src_ip"], incident["attack_type"], incident["severity"],
+                      incident["detection_count"] // 5, bool(context.get("campaigns"))], default=str)
+    if key in _plan_cache:  # same situation as a plan made moments ago: don't spend another LLM call
+        cached = _plan_cache[key].model_copy(deep=True)
+        return validate_plan(cached, incident), "llm:cached"
+
+    for name, llm in _llms():
         try:
-            plan = await llm.ainvoke([("system", SYSTEM_PROMPT), ("user", json.dumps(brief, default=str))])
-            return validate_plan(plan, incident), f"llm:{GROQ_MODEL}"
-        except Exception as exc:  # rate limit, network, bad JSON...
-            log.warning("LLM planning failed, using playbook: %s", exc)
+            plan = await asyncio.wait_for(
+                llm.ainvoke([("system", SYSTEM_PROMPT), ("user", json.dumps(brief, default=str))]), LLM_TIMEOUT)
+            _plan_cache[key] = plan.model_copy(deep=True)
+            if len(_plan_cache) > 256:
+                _plan_cache.pop(next(iter(_plan_cache)))
+            return validate_plan(plan, incident), f"llm:{name}"
+        except Exception as exc:  # timeout, rate limit, network, bad JSON...
+            log.warning("LLM %s failed, trying next planner: %s", name, exc)
     return validate_plan(playbook_plan(incident, detections), incident), "playbook"

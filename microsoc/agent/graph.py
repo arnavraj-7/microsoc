@@ -1,10 +1,25 @@
-"""LangGraph response agent.
+"""Multi-agent incident response (LangGraph).
 
-    assess → plan ─┬─(needs approval)→ approval ⏸ → execute → verify → finalize
-                   └──────────────────────────────→ execute → verify → finalize
+    investigator → risk_assessor → planner ─┬─(needs approval)→ approval ⏸ ─┐
+                                             └───────────────────────────────┴→ responder → verifier → reporter
 
-``approval`` pauses the run with ``interrupt()``. The graph state is checkpointed, so
-the run survives a restart and resumes once the analyst has decided every pending action.
+Each node is a specialised agent with one job, and they share findings through the graph state:
+
+* **Investigator**: gathers context through MCP tools (IP history, IP reputation), plus
+  campaign membership from the correlator and the detections' explanations.
+* **Risk Assessor**: deterministic, itemised risk score (base + campaign + reputation + repeat
+  offences, scaled by learned rule reliability). Flags *uncertain* cases (low confidence,
+  model-only evidence, noisy rules, an IP with past false positives); uncertain incidents
+  get human review for every containment action, not just blocks.
+* **Planner**: LLM (with fallbacks) or playbook; proposes actions with reasoning.
+* **approval**: ``interrupt()``; the graph is checkpointed, so it survives restarts.
+* **Responder**: executes approved actions via MCP (with retries and a circuit breaker).
+* **Verifier**: checks every action took effect; retries a failed one once, and if a block
+  still cannot be verified, applies a fallback (strict rate limit) and verifies that.
+* **Reporter**: decides the outcome and writes the incident report.
+
+Every agent writes a plain-English ``note`` to the audit trail, which the dashboard shows
+as the agents' conversation.
 """
 
 from __future__ import annotations
@@ -16,53 +31,123 @@ from typing import TypedDict
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
+from microsoc.adaptive import AdaptiveLearner
 from microsoc.agent.planner import CRITICAL_TOOLS, make_plan
-from microsoc.agent.risk import risk_score, severity_for
+from microsoc.agent.risk import assess
 from microsoc.agent.tools import ToolClient
 from microsoc.agent.verify import verify_action
+from microsoc.correlation import Correlator
 from microsoc.store import Store
 
 log = logging.getLogger(__name__)
 CONTAINMENT_TOOLS = {"block_ip", "rate_limit"}
+UNCERTAIN_CONFIDENCE = 0.7
+FALLBACK_RPM = 1
 
 
 class AgentState(TypedDict, total=False):
     incident_id: int
+    context: dict
+    uncertain: bool
     planner: str
     action_ids: list[int]
     pending: list[int]
     outcome: str
 
 
-def build_graph(store: Store, tools: ToolClient, checkpointer):
-    async def assess(state: AgentState) -> AgentState:
-        inc = store.incident(state["incident_id"])
-        score = risk_score(inc["attack_type"], inc["max_confidence"], inc["detection_count"])
-        sev = severity_for(score)
-        store.update_incident(inc["id"], risk_score=score, severity=sev)
-        store.audit("agent", "risk_assessed", inc["id"], risk_score=score, severity=sev)
-        return {}
+def build_graph(store: Store, tools: ToolClient, checkpointer, correlator: Correlator, learner: AdaptiveLearner):
+    def note(agent: str, event: str, incident_id: int, text: str, action_id: int | None = None, **details) -> None:
+        store.audit(agent, event, incident_id, action_id, note=text, **details)
 
-    async def plan(state: AgentState) -> AgentState:
+    # ------------------------------------------------------------------ Investigator
+    async def investigator(state: AgentState) -> AgentState:
         inc = store.incident(state["incident_id"])
-        plan_, planner = await make_plan(inc, store.detections(inc["id"], limit=20))
+        ip = inc["src_ip"]
+        history = await tools.call("ip_history", {"ip": ip})
+        reputation = await tools.call("ip_reputation", {"ip": ip})
+        campaigns = correlator.campaigns_for(inc["id"])
+        dets = store.detections(inc["id"], limit=20)
+        sources = sorted({d["source"] for d in dets})
+        explanations = list(dict.fromkeys((d.get("explanation") or {}).get("summary") for d in dets[-5:]
+                                          if (d.get("explanation") or {}).get("summary")))[:3]
+        earlier = [i for i in history.get("incidents", []) if i["id"] != inc["id"]]
+        findings = [f"{inc['detection_count']} detection(s) from {ip} via {', '.join(sources) or 'n/a'}"]
+        if reputation.get("ok"):
+            findings.append(f"reputation {reputation.get('score', 0)}/100 ({reputation.get('source')}: "
+                            f"{reputation.get('details')})")
+        else:
+            findings.append(f"reputation lookup failed: {reputation.get('error')}")
+        if earlier:
+            findings.append(f"{len(earlier)} earlier incident(s) from this IP "
+                            f"({', '.join(sorted({i['attack_type'] for i in earlier}))})")
+        for c in campaigns:
+            findings.append(f"campaign: {c['description']}")
+        context = {
+            "history": {"earlier_incidents": len(earlier), "attack_types": history.get("attack_types", []),
+                        "first_seen": history.get("first_seen")} if history.get("ok") else None,
+            "reputation": {k: reputation.get(k) for k in ("score", "source", "details")} if reputation.get("ok") else None,
+            "campaigns": [{k: c[k] for k in ("id", "kind", "description", "ips", "attack_types")} for c in campaigns],
+            "explanations": explanations,
+            "sources": sources,
+            "_history_raw": history if history.get("ok") else None,
+        }
+        note("investigator", "investigation_done", inc["id"], "; ".join(findings) + ".",
+             reputation=context["reputation"], campaigns=[c["id"] for c in campaigns], earlier_incidents=len(earlier))
+        return {"context": context}
+
+    # ------------------------------------------------------------------ Risk Assessor
+    async def risk_assessor(state: AgentState) -> AgentState:
+        inc = store.incident(state["incident_id"])
+        ctx = dict(state.get("context") or {})
+        reliability = learner.incident_reliability(inc["id"])
+        result = assess(inc, campaigns=ctx.get("campaigns"), reputation=ctx.get("reputation"),
+                        history=ctx.get("_history_raw"), reliability=reliability)
+        store.update_incident(inc["id"], risk_score=result["score"], severity=result["severity"])
+
+        reasons = []
+        if inc["max_confidence"] < UNCERTAIN_CONFIDENCE:
+            reasons.append(f"low detector confidence ({inc['max_confidence']:.2f})")
+        if ctx.get("sources") == ["lstm"]:
+            reasons.append("only the model flagged it, no rule confirms")
+        if reliability < 0.75:
+            reasons.append(f"rules involved are often false positives ({reliability:.0%} reliable)")
+        if learner.needs_review(inc["src_ip"]):
+            reasons.append("analysts marked this IP as a false positive before")
+        uncertain = bool(reasons)
+        ctx.update(risk_breakdown=result["breakdown"], uncertain=uncertain, uncertain_reasons=reasons)
+        text = f"Risk {result['score']}/100 ({result['severity']}): " + "; ".join(
+            f"{p['factor']} {'+' if p['points'] >= 0 else ''}{p['points']}" for p in result["breakdown"])
+        note("risk_assessor", "risk_assessed", inc["id"], text + ".", risk_score=result["score"],
+             severity=result["severity"], breakdown=result["breakdown"])
+        if uncertain:
+            note("risk_assessor", "routed_to_human", inc["id"],
+                 "Uncertain case, every containment action needs analyst approval: " + "; ".join(reasons) + ".")
+        return {"context": ctx, "uncertain": uncertain}
+
+    # ------------------------------------------------------------------ Planner
+    async def planner(state: AgentState) -> AgentState:
+        inc = store.incident(state["incident_id"])
+        ctx = {k: v for k, v in (state.get("context") or {}).items() if not k.startswith("_")}
+        plan_, planner_name = await make_plan(inc, store.detections(inc["id"], limit=20), ctx)
         store.update_incident(inc["id"], summary=plan_.summary, reasoning=plan_.reasoning)
         action_ids, pending = [], []
         for act in plan_.actions:
-            needs = act.tool in CRITICAL_TOOLS
+            needs = act.tool in CRITICAL_TOOLS or (state.get("uncertain") and act.tool in CONTAINMENT_TOOLS)
             aid = store.add_action(inc["id"], act.tool, act.args, act.why, requires_approval=needs)
             action_ids.append(aid)
             if needs:
                 pending.append(aid)
-            store.audit("agent", "action_proposed", inc["id"], aid, tool=act.tool, args=act.args,
-                        why=act.why, requires_approval=needs, planner=planner)
+            store.audit("planner", "action_proposed", inc["id"], aid, tool=act.tool, args=act.args,
+                        why=act.why, requires_approval=needs, planner=planner_name)
+        note("planner", "plan_ready", inc["id"],
+             f"Plan by {planner_name}: " + ", ".join(a.tool for a in plan_.actions) + f". {plan_.reasoning}")
         if pending:
             store.update_incident(inc["id"], status="awaiting_approval")
-            store.audit("agent", "approval_requested", inc["id"], pending=pending)
-        return {"planner": planner, "action_ids": action_ids, "pending": pending}
+            store.audit("planner", "approval_requested", inc["id"], pending=pending)
+        return {"planner": planner_name, "action_ids": action_ids, "pending": pending}
 
     def route_after_plan(state: AgentState) -> str:
-        return "approval" if state.get("pending") else "execute"
+        return "approval" if state.get("pending") else "responder"
 
     async def approval(state: AgentState) -> AgentState:
         # Pauses here. Decisions are written to the store by the API; resume once all are made.
@@ -70,65 +155,110 @@ def build_graph(store: Store, tools: ToolClient, checkpointer):
         store.update_incident(state["incident_id"], status="open")
         return {"pending": []}
 
-    async def execute(state: AgentState) -> AgentState:
+    # ------------------------------------------------------------------ Responder
+    async def run_action(aid: int, actor: str = "responder") -> None:
+        act = store.action(aid)
+        result = await tools.call(act["tool"], act["args"])
+        store.update_action(aid, status="executed" if result.get("ok") else "failed", result=result)
+        store.audit(actor, "action_executed" if result.get("ok") else "action_failed",
+                    act["incident_id"], aid, tool=act["tool"], result=result)
+
+    async def responder(state: AgentState) -> AgentState:
         for aid in state["action_ids"]:
-            act = store.action(aid)
-            if act["status"] != "approved":
-                continue
-            result = await tools.call(act["tool"], act["args"])
-            store.update_action(aid, status="executed" if result.get("ok") else "failed", result=result)
-            store.audit("agent", "action_executed" if result.get("ok") else "action_failed",
-                        act["incident_id"], aid, tool=act["tool"], result=result)
+            if store.action(aid)["status"] == "approved":
+                await run_action(aid)
         return {}
 
-    async def verify(state: AgentState) -> AgentState:
-        for aid in state["action_ids"]:
+    # ------------------------------------------------------------------ Verifier
+    async def verifier(state: AgentState) -> AgentState:
+        action_ids = list(state["action_ids"])
+        for aid in list(action_ids):
             act = store.action(aid)
-            if act["status"] != "executed":
+            if act["status"] not in ("executed", "failed") or act["status"] == "failed" and not act.get("result"):
                 continue
-            check = await verify_action(tools, act)
+            check = await verify_action(tools, act) if act["status"] == "executed" else {
+                "verified": False, "reason": (act.get("result") or {}).get("error", "execution failed")}
+            if not check["verified"]:
+                # 1) retry once
+                note("verifier", "retrying_action", act["incident_id"],
+                     f"{act['tool']} not verified ({check.get('check') or check.get('reason')}); retrying once.", aid)
+                await run_action(aid, actor="verifier")
+                act = store.action(aid)
+                if act["status"] == "executed":
+                    check = await verify_action(tools, act)
+                    check["retried"] = True
             store.update_action(aid, status="verified" if check["verified"] else "failed", verification=check)
             store.audit("verifier", "action_verified" if check["verified"] else "verification_failed",
                         act["incident_id"], aid, tool=act["tool"], **check)
-        return {}
+            # 2) a block that still can't be verified gets a fallback containment
+            if not check["verified"] and act["tool"] == "block_ip":
+                ip = act["args"]["ip"]
+                fid = store.add_action(act["incident_id"], "rate_limit", {"ip": ip, "requests_per_minute": FALLBACK_RPM},
+                                       f"Fallback: block of {ip} could not be verified, throttle to "
+                                       f"{FALLBACK_RPM} req/min instead.", requires_approval=False)
+                note("verifier", "fallback_action", act["incident_id"],
+                     f"Block failed verification twice; applying fallback rate limit ({FALLBACK_RPM}/min).", fid)
+                await run_action(fid, actor="verifier")
+                fb = store.action(fid)
+                fcheck = await verify_action(tools, fb) if fb["status"] == "executed" else {
+                    "verified": False, "reason": "fallback execution failed"}
+                store.update_action(fid, status="verified" if fcheck["verified"] else "failed", verification=fcheck)
+                store.audit("verifier", "action_verified" if fcheck["verified"] else "verification_failed",
+                            act["incident_id"], fid, tool="rate_limit", **fcheck)
+                action_ids.append(fid)
+        return {"action_ids": action_ids}
 
-    async def finalize(state: AgentState) -> AgentState:
+    # ------------------------------------------------------------------ Reporter
+    async def reporter(state: AgentState) -> AgentState:
+        inc_id = state["incident_id"]
         acts = [store.action(a) for a in state["action_ids"]]
-        failed = [a for a in acts if a["status"] == "failed"]
+        failed = [a for a in acts if a["status"] == "failed" and not any(
+            b["status"] == "verified" and b["tool"] in CONTAINMENT_TOOLS for b in acts)]
         contained = [a for a in acts if a["tool"] in CONTAINMENT_TOOLS and a["status"] == "verified"]
-        blocked = any(a["tool"] == "block_ip" for a in contained)
         if failed:
             outcome = "action_failed"
-        elif blocked:
+        elif any(a["tool"] == "block_ip" for a in contained):
             outcome = "mitigated"
+        elif any(a["status"] == "verified" and a["requires_approval"] == 0 and "Fallback" in (a["reasoning"] or "")
+                 for a in contained):
+            outcome = "contained"
         else:
-            outcome = "open"  # alert / rate limit only: keep watching, escalation re-runs the agent
-        store.update_incident(state["incident_id"], status=outcome)
-        store.audit("agent", "run_finished", state["incident_id"], outcome=outcome,
-                    contained=[a["tool"] for a in contained], failed=[a["tool"] for a in failed])
+            outcome = "open"  # alert / rate limit only: keep watching, escalation re-runs the agents
+        store.update_incident(inc_id, status=outcome)
+        report = await tools.call("create_incident_report", {"incident_id": inc_id})
+        if report.get("ok"):
+            store.update_incident(inc_id, report=report["report"])
+        note("reporter", "run_finished", inc_id,
+             f"Outcome: {outcome}. Contained by: {', '.join(a['tool'] for a in contained) or 'nothing yet'}"
+             + (f"; failed: {', '.join(a['tool'] for a in failed)}" if failed else "") + ". Report written.",
+             outcome=outcome, contained=[a["tool"] for a in contained], failed=[a["tool"] for a in failed])
         return {"outcome": outcome}
 
     g = StateGraph(AgentState)
-    for name, fn in [("assess", assess), ("plan", plan), ("approval", approval),
-                     ("execute", execute), ("verify", verify), ("finalize", finalize)]:
+    for name, fn in [("investigator", investigator), ("risk_assessor", risk_assessor), ("planner", planner),
+                     ("approval", approval), ("responder", responder), ("verifier", verifier), ("reporter", reporter)]:
         g.add_node(name, fn)
-    g.add_edge(START, "assess")
-    g.add_edge("assess", "plan")
-    g.add_conditional_edges("plan", route_after_plan, {"approval": "approval", "execute": "execute"})
-    g.add_edge("approval", "execute")
-    g.add_edge("execute", "verify")
-    g.add_edge("verify", "finalize")
-    g.add_edge("finalize", END)
+    g.add_edge(START, "investigator")
+    g.add_edge("investigator", "risk_assessor")
+    g.add_edge("risk_assessor", "planner")
+    g.add_conditional_edges("planner", route_after_plan, {"approval": "approval", "responder": "responder"})
+    g.add_edge("approval", "responder")
+    g.add_edge("responder", "verifier")
+    g.add_edge("verifier", "reporter")
+    g.add_edge("reporter", END)
     return g.compile(checkpointer=checkpointer)
 
 
 class ResponseAgent:
-    """Runs the graph for an incident and resumes it after human decisions."""
+    """Runs the agent team for an incident, resumes it after human decisions, recovers after restarts."""
 
-    def __init__(self, store: Store, checkpointer, tools: ToolClient | None = None):
+    def __init__(self, store: Store, checkpointer, tools: ToolClient | None = None,
+                 correlator: Correlator | None = None, learner: AdaptiveLearner | None = None):
         self.store = store
         self.tools = tools or ToolClient(store)
-        self.graph = build_graph(store, self.tools, checkpointer)
+        self.correlator = correlator or Correlator(store)
+        self.learner = learner or AdaptiveLearner(store)
+        self.graph = build_graph(store, self.tools, checkpointer, self.correlator, self.learner)
         self._threads: dict[int, str] = {}
 
     def _config(self, thread_id: str) -> dict:
@@ -157,9 +287,48 @@ class ResponseAgent:
     def ready_to_resume(self, incident_id: int) -> bool:
         return not self.store.actions(incident_id, status="awaiting_approval")
 
-    async def resume(self, incident_id: int) -> dict:
+    def _thread(self, incident_id: int) -> str:
         inc = self.store.incident(incident_id)
         thread_id = self._threads.get(incident_id) or (inc or {}).get("agent_thread")
         if not thread_id:
             raise ValueError(f"no paused run for incident {incident_id}")
-        return await self.graph.ainvoke(Command(resume=True), self._config(thread_id), durability="sync")
+        return thread_id
+
+    async def resume(self, incident_id: int) -> dict:
+        return await self.graph.ainvoke(Command(resume=True), self._config(self._thread(incident_id)),
+                                        durability="sync")
+
+    async def recover(self) -> list[int]:
+        """After a restart: finish runs that were interrupted mid-way, and resume paused runs
+        whose approvals were all decided while the backend was down."""
+        recovered = []
+        for inc in self.store.incidents(limit=500):
+            if inc["status"] not in ("open", "awaiting_approval") or not inc.get("agent_thread"):
+                continue
+            cfg = self._config(inc["agent_thread"])
+            snapshot = await self.graph.aget_state(cfg)
+            if not snapshot.next:
+                continue
+            waiting = snapshot.interrupts or "approval" in snapshot.next
+            if waiting and not self.ready_to_resume(inc["id"]):
+                continue  # still waiting for the analyst: nothing to do
+            self.store.audit("agent", "run_recovered", inc["id"], next=list(snapshot.next))
+            await self.graph.ainvoke(Command(resume=True) if waiting else None, cfg, durability="sync")
+            recovered.append(inc["id"])
+        return recovered
+
+    async def rollback(self, incident_id: int, analyst: str, note: str = "") -> list[dict]:
+        """Undo containment for a false positive (unblock / remove rate limit) via MCP."""
+        undone = []
+        for act in self.store.actions(incident_id):
+            if act["status"] not in ("verified", "executed") or act["tool"] not in CONTAINMENT_TOOLS:
+                continue
+            tool = "unblock_ip" if act["tool"] == "block_ip" else "remove_rate_limit"
+            result = await self.tools.call(tool, {"ip": act["args"]["ip"]})
+            self.store.update_action(act["id"], status="rolled_back" if result.get("ok") else act["status"])
+            self.store.audit("analyst" if result.get("ok") else "agent", "action_rolled_back" if result.get("ok")
+                             else "rollback_failed", incident_id, act["id"], tool=tool, result=result,
+                             analyst=analyst, note=note)
+            undone.append({"action_id": act["id"], "tool": tool, "result": result})
+        self.store.update_incident(incident_id, status="false_positive")
+        return undone

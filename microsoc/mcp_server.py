@@ -18,6 +18,7 @@ import os
 
 from mcp.server.mcpserver import MCPServer
 
+from microsoc import reputation
 from microsoc.store import Store
 
 # IPs that must never be blocked (the analyst's own machine, health checks, ...).
@@ -30,6 +31,10 @@ MicroSOC response playbook
 - brute_force: rate_limit to 5 req/min; block_ip for 30 min if attempts continue (needs approval)
 - abnormal (scan / traversal / flood): rate_limit 30 req/min; block_ip if risk >= 80 (needs approval)
 - Critical actions (block_ip) always require human approval.
+- Uncertain incidents (low confidence, model-only, noisy rules, IP with past false positives):
+  every containment action requires human approval.
+- A block that cannot be verified is retried once, then replaced by a 1 req/min rate limit.
+- False positives are rolled back (unblock_ip / remove_rate_limit) and fed to adaptive learning.
 - Never block protected IPs.
 """
 
@@ -76,6 +81,24 @@ def build_server(store: Store) -> MCPServer:
         return {"ok": True, "ip": ip, "requests_per_minute": requests_per_minute}
 
     @server.tool()
+    def remove_rate_limit(ip: str) -> dict:
+        """Remove an IP's rate limit (rollback of a false positive)."""
+        ip = _valid_ip(ip)
+        return {"ok": True, "ip": ip, "was_limited": store.remove_rate_limit(ip)}
+
+    @server.tool()
+    async def ip_reputation(ip: str) -> dict:
+        """Threat-intel reputation of an IP (local feed, AbuseIPDB if configured). Score 0-100."""
+        ip = _valid_ip(ip)
+        return {"ok": True, **await reputation.lookup(ip)}
+
+    @server.tool()
+    def ip_history(ip: str) -> dict:
+        """Everything MicroSOC has seen from an IP: past incidents, attack types, first seen."""
+        ip = _valid_ip(ip)
+        return {"ok": True, **store.ip_history(ip)}
+
+    @server.tool()
     def send_alert(severity: str, title: str, message: str, incident_id: int | None = None) -> dict:
         """Raise a security alert to the SOC team (shown on the dashboard)."""
         severity = severity.lower()
@@ -107,15 +130,21 @@ def build_server(store: Store) -> MCPServer:
             return {"ok": False, "error": f"incident {incident_id} not found"}
         dets = store.detections(incident_id, limit=5)
         acts = store.actions(incident_id)
+        notes = [e for e in store.audit_trail(incident_id) if (e.get("details") or {}).get("note")]
         lines = [
             f"# Incident #{inc['id']}: {inc['attack_type']} from {inc['src_ip']}",
             f"- Severity: **{inc['severity']}** (risk {inc['risk_score']}/100), status: {inc['status']}",
             f"- First seen {inc['created_at']}, last update {inc['updated_at']}, {inc['detection_count']} detections",
             "", "## Summary", inc.get("summary") or "-", "", "## Reasoning", inc.get("reasoning") or "-",
+            "", "## Investigation (agent notes)",
+            *[f"- **{e['actor']}**: {e['details']['note']}" for e in notes],
             "", "## Sample evidence",
-            *[f"- `{d['method']} {d['payload'][:120]}` → {', '.join(d['evidence'] or [])}" for d in dets],
+            *[f"- `{d['method']} {d['payload'][:120]}`: "
+              + ((d.get("explanation") or {}).get("summary") or ", ".join(d["evidence"] or [])) for d in dets],
             "", "## Response actions",
-            *[f"- {a['tool']} {a['args']} → {a['status']}" for a in reversed(acts)],
+            *[f"- {a['tool']} {a['args']} → {a['status']}"
+              + (f" (verified: {a['verification'].get('check')})" if (a.get("verification") or {}).get("verified") else "")
+              for a in reversed(acts)],
         ]
         return {"ok": True, "report": "\n".join(lines)}
 
@@ -127,8 +156,8 @@ def build_server(store: Store) -> MCPServer:
     return server
 
 
-TOOL_NAMES = ("block_ip", "unblock_ip", "rate_limit", "send_alert", "check_ip_status",
-              "get_incident", "create_incident_report")
+TOOL_NAMES = ("block_ip", "unblock_ip", "rate_limit", "remove_rate_limit", "send_alert", "check_ip_status",
+              "get_incident", "create_incident_report", "ip_reputation", "ip_history")
 
 
 if __name__ == "__main__":

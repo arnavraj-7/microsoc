@@ -85,6 +85,77 @@ def test_block_pauses_for_approval_then_executes_and_verifies():
         assert expected in events
 
 
+def test_agents_leave_notes_in_order():
+    store = Store(":memory:")
+    inc_id = incident(store, AttackType.XSS, n=1, conf=0.9)
+    asyncio.run(ResponseAgent(store, InMemorySaver()).run(inc_id))
+    actors = [e["actor"] for e in store.audit_trail(inc_id) if (e.get("details") or {}).get("note")]
+    assert actors == ["investigator", "risk_assessor", "planner", "reporter"]
+    assert store.incident(inc_id)["report"].startswith("# Incident #")
+
+
+def test_uncertain_incident_needs_approval_even_for_rate_limit():
+    store = Store(":memory:")
+    ev = Event(datetime.now(timezone.utc), IP, "POST", "/login", body="u=a&p=b", status=401)
+    inc_id, _ = store.record_detection(Detection(ev, AttackType.BRUTE_FORCE, "lstm", 0.65, ["SEQ-LSTM"], ["session"]))
+    result = asyncio.run(ResponseAgent(store, InMemorySaver()).run(inc_id))
+    assert "__interrupt__" in result
+    [pending] = store.actions(inc_id, status="awaiting_approval")
+    assert pending["tool"] == "rate_limit"
+    assert "routed_to_human" in [e["event"] for e in store.audit_trail(inc_id)]
+
+
+def test_unverified_block_is_retried_then_falls_back_to_rate_limit(monkeypatch):
+    async def failing_probe(ip):
+        return {"probe": "sent", "status_code": 200, "passed": False}
+    monkeypatch.setattr(verify_mod, "probe_blocked", failing_probe)
+    store = Store(":memory:")
+    inc_id = incident(store, n=4)
+    agent = ResponseAgent(store, InMemorySaver())
+
+    async def flow():
+        await agent.run(inc_id)
+        [pending] = store.actions(inc_id, status="awaiting_approval")
+        agent.decide(pending["id"], approve=True, analyst="tester")
+        return await agent.resume(inc_id)
+
+    final = asyncio.run(flow())
+    events = [e["event"] for e in store.audit_trail(inc_id)]
+    assert "retrying_action" in events and "fallback_action" in events
+    fallback = next(a for a in store.actions(inc_id) if a["tool"] == "rate_limit")
+    assert fallback["status"] == "verified" and fallback["args"]["requests_per_minute"] == 1
+    assert final["outcome"] == "contained"
+
+
+def test_recover_resumes_run_decided_while_down():
+    store = Store(":memory:")
+    inc_id = incident(store, n=4)
+    saver = InMemorySaver()
+    asyncio.run(ResponseAgent(store, saver).run(inc_id))
+    [pending] = store.actions(inc_id, status="awaiting_approval")
+    store.update_action(pending["id"], status="approved", decided_by="tester")  # decided while backend was down
+    fresh = ResponseAgent(store, saver)  # new process: no in-memory thread map
+    assert asyncio.run(fresh.recover()) == [inc_id]
+    assert store.incident(inc_id)["status"] == "mitigated" and store.is_blocked(IP)
+
+
+def test_false_positive_rollback_unblocks():
+    store = Store(":memory:")
+    inc_id = incident(store, n=4)
+    agent = ResponseAgent(store, InMemorySaver())
+
+    async def flow():
+        await agent.run(inc_id)
+        [pending] = store.actions(inc_id, status="awaiting_approval")
+        agent.decide(pending["id"], approve=True, analyst="tester")
+        await agent.resume(inc_id)
+        return await agent.rollback(inc_id, "tester", "it was a pentest")
+
+    undone = asyncio.run(flow())
+    assert [u["tool"] for u in undone] == ["unblock_ip"]
+    assert not store.is_blocked(IP) and store.incident(inc_id)["status"] == "false_positive"
+
+
 def test_rejected_block_is_not_executed():
     store = Store(":memory:")
     inc_id = incident(store, n=4)
