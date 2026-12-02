@@ -5,8 +5,8 @@
     "is anything waiting for my approval?"
     "why was incident 12 blocked?"
 
-With ``GROQ_API_KEY`` the LLM answers by calling **read-only** query tools (function
-calling); it can never change anything. Without a key, or if the LLM fails, a small intent
+With an LLM configured (``microsoc/llm.py``) it answers by calling **read-only** query tools (function
+calling); it can never change anything. Without one, or if every model fails, a small intent
 parser maps the question to the same queries and answers from templates.
 """
 
@@ -15,16 +15,15 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
 import re
 from typing import Any
 
+from microsoc import llm as llm_providers
 from microsoc.adaptive import AdaptiveLearner
 from microsoc.correlation import Correlator
 from microsoc.store import Store
 
 log = logging.getLogger(__name__)
-MODEL = os.environ.get("MICROSOC_COPILOT_MODEL", os.environ.get("MICROSOC_LLM_MODEL", "llama-3.3-70b-versatile"))
 TIMEOUT = 25.0
 LABEL = {"sqli": "SQL injection", "xss": "XSS", "brute_force": "brute force", "abnormal": "abnormal activity"}
 TYPE_WORDS = [("sqli", r"sql|sqli|injection|union"), ("xss", r"xss|cross.?site|script"),
@@ -90,34 +89,33 @@ class Copilot:
 
     # ------------------------------------------------------------------ answering
     async def ask(self, question: str) -> dict:
-        if os.environ.get("GROQ_API_KEY"):
+        for provider, name in llm_providers.model_names():
             try:
-                return await asyncio.wait_for(self._ask_llm(question), TIMEOUT)
+                return await asyncio.wait_for(self._ask_llm(question, provider, name), TIMEOUT)
             except Exception as exc:
-                log.warning("copilot LLM failed, answering offline: %s", exc)
+                log.warning("copilot LLM %s failed, trying next: %s", name, exc)
         return self._ask_offline(question)
 
-    async def _ask_llm(self, question: str) -> dict:
+    async def _ask_llm(self, question: str, provider: str, model: str) -> dict:
         from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
         from langchain_core.tools import StructuredTool
-        from langchain_groq import ChatGroq
 
         tools = {name: StructuredTool.from_function(getattr(self, name), name=name) for name in self.TOOLS}
-        llm = ChatGroq(model=MODEL, temperature=0, max_retries=1).bind_tools(list(tools.values()))
+        llm = llm_providers.make_model(provider, model).bind_tools(list(tools.values()))
         messages: list[Any] = [SystemMessage(SYSTEM), HumanMessage(question)]
         used = []
         for _ in range(5):
             reply = await llm.ainvoke(messages)
             messages.append(reply)
             if not reply.tool_calls:
-                return {"answer": reply.content, "mode": f"llm:{MODEL}", "tools_used": used}
+                return {"answer": _text(reply.content), "mode": f"llm:{model}", "tools_used": used}
             for call in reply.tool_calls:
                 fn = tools.get(call["name"])
                 result = fn.invoke(call["args"]) if fn else {"error": f"unknown tool {call['name']}"}
                 used.append({"tool": call["name"], "args": call["args"]})
                 messages.append(ToolMessage(json.dumps(result, default=str)[:6000], tool_call_id=call["id"]))
         return {"answer": "I needed too many lookups to answer that; try a narrower question.",
-                "mode": f"llm:{MODEL}", "tools_used": used}
+                "mode": f"llm:{model}", "tools_used": used}
 
     def _ask_offline(self, question: str) -> dict:
         q = question.lower()
@@ -185,6 +183,13 @@ class Copilot:
             f"#{r['id']} {r['src_ip']} {r['severity']} ({r['status']}, {r['detection_count']} detections)"
             for r in rows[:10])
         return _reply(text, "search_incidents", rows)
+
+
+def _text(content) -> str:
+    """Gemini returns a list of content blocks, Groq a plain string."""
+    if isinstance(content, str):
+        return content
+    return "".join(b if isinstance(b, str) else b.get("text", "") for b in content)
 
 
 def _reply(answer: str, tool: str, data) -> dict:

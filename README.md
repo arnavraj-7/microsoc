@@ -71,10 +71,11 @@ The session LSTM catches low-and-slow brute force (one try every 4-12 s) that th
 for uncertain incidents every containment action does. State is checkpointed in SQLite, so a
 pending approval survives a backend restart.
 
-**Planner:** with `GROQ_API_KEY` set, Llama 3.3 70B (Groq) writes the summary, reasoning and
-action plan as structured output, with Llama 3.1 8B as fallback. The plan is validated in code
-(allow-listed tools, only the incident's own IP, bounded arguments). Without a key, or if both
-calls fail, a deterministic playbook is used.
+**Planner:** with `MICROSOC_GCP_PROJECT` set, Gemini on Vertex AI (Gemini 3.8 Flash, then 3.5
+Flash-Lite) writes the summary, reasoning and action plan as structured output. With `GROQ_API_KEY`
+set, Llama 3.3 70B and 3.1 8B on Groq are tried next. The plan is validated in code (allow-listed
+tools, only the incident's own IP, bounded arguments). If nothing is configured or every call fails,
+a deterministic playbook is used. The copilot uses the same models.
 
 All actions are **simulated**. They only change MicroSOC's own firewall tables.
 
@@ -102,7 +103,8 @@ Optional environment variables (put them in `.env` and start the backend with `-
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `GROQ_API_KEY` | unset | Enables the LLM planner and copilot |
+| `MICROSOC_GCP_PROJECT` | unset | Google Cloud project with Vertex AI enabled: Gemini planner and copilot (run `gcloud auth application-default login` once) |
+| `GROQ_API_KEY` | unset | Llama on Groq for the planner and copilot, tried after Gemini |
 | `ABUSEIPDB_API_KEY` | unset | Live IP reputation for public IPs |
 | `MICROSOC_INTEL_FILE` | unset | Extra local threat intel: lines of `ip-or-cidr,score,description` |
 | `MICROSOC_DB` | `data/microsoc.db` | Main SQLite database |

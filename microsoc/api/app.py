@@ -18,9 +18,9 @@ from fastapi.staticfiles import StaticFiles
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from pydantic import BaseModel, Field
 
-from microsoc import plugin_api
+from microsoc import llm, plugin_api
 from microsoc.adaptive import AdaptiveLearner
-from microsoc.agent import planner, verify
+from microsoc.agent import verify
 from microsoc.agent.graph import ResponseAgent
 from microsoc.agent.tools import ToolClient
 from microsoc.api.pipeline import Broadcaster, Pipeline
@@ -117,8 +117,7 @@ async def health():
     tools = app.state.tools
     return {
         "detector": app.state.detector.mode,
-        "llm": f"groq:{planner.GROQ_MODEL} (fallback {planner.FALLBACK_MODEL})" if os.environ.get("GROQ_API_KEY")
-        else "playbook only (no GROQ_API_KEY)",
+        "llm": llm.describe(),
         "tools": {"circuits": tools.circuit_state(), **tools.stats},
         "demo_app": "up" if demo_ok else "down (live block probes skipped)",
         "plugins": [p.__name__.rsplit(".", 1)[-1] for p in PLUGINS],

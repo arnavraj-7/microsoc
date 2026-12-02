@@ -11,6 +11,7 @@ from microsoc.agent import verify as verify_mod
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("MICROSOC_GCP_PROJECT", raising=False)
     monkeypatch.setenv("MICROSOC_DB", str(tmp_path / "soc.db"))
     monkeypatch.setenv("MICROSOC_CHECKPOINT_DB", str(tmp_path / "ckpt.db"))
     monkeypatch.setenv("MICROSOC_ACCESS_LOG", str(tmp_path / "access.log"))

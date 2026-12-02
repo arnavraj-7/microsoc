@@ -1,6 +1,6 @@
 """Response planning.
 
-An LLM (Llama 3.3 70B on Groq, if ``GROQ_API_KEY`` is set) reads the incident and
+An LLM (Gemini on Vertex AI or Llama on Groq, see ``microsoc/llm.py``) reads the incident and
 evidence and proposes actions with reasoning. The plan is forced into a Pydantic schema
 and then checked in code: only allow-listed tools, and only against the incident's own
 source IP. If no LLM is configured, or the call fails, a deterministic playbook is used.
@@ -16,12 +16,12 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from microsoc import llm as llm_providers
+
 log = logging.getLogger(__name__)
 
 ALLOWED_TOOLS = ("send_alert", "rate_limit", "block_ip")
 CRITICAL_TOOLS = {"block_ip"}  # always require human approval
-GROQ_MODEL = os.environ.get("MICROSOC_LLM_MODEL", "llama-3.3-70b-versatile")
-FALLBACK_MODEL = os.environ.get("MICROSOC_LLM_FALLBACK", "llama-3.1-8b-instant")
 LLM_TIMEOUT = float(os.environ.get("MICROSOC_LLM_TIMEOUT", "20"))
 
 
@@ -134,14 +134,14 @@ def validate_plan(plan: ResponsePlan, incident: dict) -> ResponsePlan:
 
 
 def _llms() -> list[tuple[str, object]]:
-    """Primary and fallback models. Groq rate limits are per model, so the small model is a
-    real fallback when the big one is throttled."""
-    if not os.environ.get("GROQ_API_KEY"):
-        return []
-    from langchain_groq import ChatGroq
-
-    return [(m, ChatGroq(model=m, temperature=0, max_retries=0).with_structured_output(ResponsePlan))
-            for m in dict.fromkeys([GROQ_MODEL, FALLBACK_MODEL])]
+    """Configured models, best first, forced to answer with a ResponsePlan."""
+    out = []
+    for provider, name in llm_providers.model_names():
+        try:
+            out.append((name, llm_providers.make_model(provider, name).with_structured_output(ResponsePlan)))
+        except Exception as exc:  # missing package or credentials
+            log.warning("LLM %s not available: %s", name, exc)
+    return out
 
 
 _plan_cache: dict[str, ResponsePlan] = {}

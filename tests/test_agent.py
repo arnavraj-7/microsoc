@@ -18,6 +18,7 @@ IP = "203.0.113.7"
 @pytest.fixture(autouse=True)
 def no_llm_no_probe(monkeypatch):
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("MICROSOC_GCP_PROJECT", raising=False)
 
     async def skipped(ip):
         return {"probe": "skipped", "reason": "test"}
