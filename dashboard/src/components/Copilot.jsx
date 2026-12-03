@@ -15,11 +15,12 @@ const EXAMPLES = [
   'Which rules have false positives?',
 ]
 
-/** Chat window. Messages live only in this component, so they are gone after leaving the page. */
-export default function Copilot() {
-  const [messages, setMessages] = useState([])
+/** Chat window. The messages are kept by App (chat, setChat), so they stay when you switch pages. */
+export default function Copilot({ chat, setChat }) {
+  const { messages, busy } = chat
+  const setMessages = (f) => setChat((c) => ({ ...c, messages: f(c.messages) }))
+  const setBusy = (busy) => setChat((c) => ({ ...c, busy }))
   const [text, setText] = useState('')
-  const [busy, setBusy] = useState(false)
   // Empty element after the last message, used to scroll down.
   const end = useRef(null)
 

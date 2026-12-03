@@ -64,6 +64,9 @@ export default function App() {
   const [health, setHealth] = useState(null)
   // Name written into the audit trail with each decision. Remembered in this browser.
   const [analyst, setAnalyst] = useState(() => localStorage.getItem('analyst') || 'analyst')
+  // Copilot chat lives here, not in the Copilot page, so it survives switching pages
+  // (and an answer that arrives while another page is open is not lost).
+  const [chat, setChat] = useState({ messages: [], busy: false })
   // Pending timeout of scheduleRefresh. A ref, because changing it must not redraw the page.
   const timer = useRef(null)
 
@@ -103,7 +106,7 @@ export default function App() {
   // Lets other sections (campaigns, honeypot) jump to an incident on the overview.
   const openIncident = useCallback((id) => { setSelected(id); setTab('overview') }, [])
   // Props that every section component receives. Each one takes what it needs.
-  const shared = { stats, events, incidents, analyst, refreshKey, refresh, openIncident }
+  const shared = { stats, events, incidents, analyst, refreshKey, refresh, openIncident, chat, setChat }
 
   const tabs = [
     { id: 'overview', label: 'Overview' },
