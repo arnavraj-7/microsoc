@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% from "art.html" import art %}
+{% block main %}
+<h1>{{ heading }}</h1>
+<p class="lead">{{ message }}</p>
+<ul class="grid">
+  {% for pid, (name, price) in items %}
+  <li><a class="item" href="/products?id={{ pid }}">
+    <span class="pic p{{ pid }}">{{ art(pid) }}</span>
+    <span class="name">{{ name }}</span>
+    <span class="price">₹{{ "{:,}".format(price) }}</span>
+  </a></li>
+  {% endfor %}
+</ul>
+{% endblock %}

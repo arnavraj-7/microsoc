@@ -111,7 +111,8 @@ async def health():
 
     try:
         async with httpx.AsyncClient(timeout=1.5) as client:
-            demo_ok = (await client.get(f"{verify.DEMO_APP_URL}/health")).status_code == 200
+            probe = {"X-MicroSOC-Probe": "1"}  # our own check, not visitor traffic
+            demo_ok = (await client.get(f"{verify.DEMO_APP_URL}/health", headers=probe)).status_code == 200
     except httpx.HTTPError:
         demo_ok = False
     tools = app.state.tools

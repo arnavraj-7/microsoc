@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% from "art.html" import art %}
+{% block title %}{{ name }} | NeoMart{% endblock %}
+{% block main %}
+<div class="one">
+  <div class="pic p{{ pid }}">{{ art(pid) }}</div>
+  <div>
+    <h1>{{ name }}</h1>
+    <p class="big">₹{{ "{:,}".format(price) }}</p>
+    <a class="button" href="/">Back to all products</a>
+  </div>
+</div>
+{% endblock %}

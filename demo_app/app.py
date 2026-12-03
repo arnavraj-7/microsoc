@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlencode
 
-from flask import Flask, g, render_template_string, request
+from flask import Flask, g, render_template, request
 
 from microsoc.store import Store
 
@@ -35,17 +35,6 @@ _hits: dict[str, deque[float]] = defaultdict(deque)
 PRODUCTS = {1: ("Cotton Kurta", 799), 2: ("Wireless Headphones", 2499), 3: ("Running Shoes", 3199),
             4: ("Steel Bottle", 499), 5: ("Laptop Bag", 1299)}
 USERS = {"admin": "admin@123", "priya": "sunflower42"}
-
-PAGE = """<!doctype html><title>NeoMart</title>
-<h1>NeoMart</h1>
-<form action="/search"><input name="q" value="{{ q }}"><button>Search</button></form>
-<p><a href="/login">Login</a></p>
-{% if message %}<p>{{ message }}</p>{% endif %}
-<ul>{% for pid, (name, price) in items %}<li><a href="/products?id={{ pid }}">{{ name }}</a>: ₹{{ price }}</li>{% endfor %}</ul>
-"""
-LOGIN = """<!doctype html><title>Login</title><h1>Login</h1>
-{% if error %}<p style="color:red">{{ error }}</p>{% endif %}
-<form method="post"><input name="username"><input name="password" type="password"><button>Login</button></form>"""
 
 
 def client_ip() -> str:
@@ -97,14 +86,15 @@ def access_log(response):
 
 @app.get("/")
 def home():
-    return render_template_string(PAGE, q="", message="", items=PRODUCTS.items())
+    return render_template("shop.html", heading="Everyday things, fairly priced", message="Five products we stand behind.",
+                           items=PRODUCTS.items())
 
 
 @app.get("/search")
 def search():
     q = request.args.get("q", "")
     items = [(pid, p) for pid, p in PRODUCTS.items() if q.lower() in p[0].lower()]
-    return render_template_string(PAGE, q=q, message=f"{len(items)} result(s) for {q}", items=items)
+    return render_template("shop.html", q=q, heading=f"Results for {q}", message=f"{len(items)} result(s)", items=items)
 
 
 @app.get("/products")
@@ -112,21 +102,21 @@ def product():
     try:
         pid = int(request.args.get("id", ""))
     except ValueError:
-        return "Invalid product id", 400
+        return render_template("notice.html", heading="Invalid product id", message="Pick a product from the shop."), 400
     if pid not in PRODUCTS:
-        return "Not found", 404
+        return render_template("notice.html", heading="Not found", message="We do not sell that product."), 404
     name, price = PRODUCTS[pid]
-    return {"id": pid, "name": name, "price": price}
+    return render_template("product.html", pid=pid, name=name, price=price)
 
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "GET":
-        return render_template_string(LOGIN, error="")
+        return render_template("login.html", error="")
     user, pwd = request.form.get("username", ""), request.form.get("password", "")
     if USERS.get(user) == pwd:
-        return f"Welcome {user}"
-    return render_template_string(LOGIN, error="Invalid credentials"), 401
+        return render_template("notice.html", heading=f"Welcome {user}", message="You are logged in.")
+    return render_template("login.html", error="Invalid credentials"), 401
 
 
 @app.get("/health")
