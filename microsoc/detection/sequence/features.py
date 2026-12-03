@@ -43,10 +43,14 @@ def featurize(events: list[Event]) -> list[list[float]]:
     return [[0.0] * N_FEATURES] * (WINDOW - len(rows)) + rows
 
 
+def failed_logins(events: list[Event]) -> int:
+    return sum(1 for e in events if e.status in (401, 403) and e.path.lower().startswith(LOGIN_PATHS))
+
+
 def describe(events: list[Event]) -> str:
     """Short human summary of a window, used as evidence."""
     n = len(events)
-    failed = sum(1 for e in events if e.status in (401, 403) and e.path.lower().startswith(LOGIN_PATHS))
+    failed = failed_logins(events)
     missing = len({e.path for e in events if e.status == 404})
     gaps = [(b.timestamp - a.timestamp).total_seconds() for a, b in zip(events, events[1:])]
     mean_gap = sum(gaps) / len(gaps) if gaps else 0.0

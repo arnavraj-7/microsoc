@@ -9,7 +9,7 @@ from pathlib import Path
 import torch
 
 from microsoc.detection.sequence import MIN_EVENTS, SESSION_LABELS, WINDOW
-from microsoc.detection.sequence.features import describe, featurize
+from microsoc.detection.sequence.features import describe, failed_logins, featurize
 from microsoc.detection.sequence.model import SessionLSTM
 from microsoc.detection.types import AttackType, Detection
 from microsoc.events import Event
@@ -17,6 +17,7 @@ from microsoc.events import Event
 ATTACK_FOR = {"brute_force": AttackType.BRUTE_FORCE, "scan": AttackType.ABNORMAL, "flood": AttackType.ABNORMAL}
 THRESHOLD = 0.9
 COOLDOWN = timedelta(seconds=60)
+MIN_FAILED_LOGINS = 5  # a person mistyping a password a few times is not a brute force
 
 
 class SequenceDetector:
@@ -44,6 +45,8 @@ class SequenceDetector:
         probs = self.score(events)
         label = max(probs, key=probs.get)
         if label == "normal" or probs[label] < THRESHOLD:
+            return None
+        if label == "brute_force" and failed_logins(events) < MIN_FAILED_LOGINS:
             return None
         key = (event.src_ip, label)
         last = self._last.get(key)

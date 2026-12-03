@@ -152,7 +152,7 @@ class Store:
             self._exec(
                 "INSERT INTO detections (incident_id, ts, src_ip, method, path, payload, status, attack_type, "
                 "source, confidence, rule_ids, evidence, explanation) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (incident_id, ev.timestamp.isoformat(), ev.src_ip, ev.method, ev.path, ev.payload[:2000],
+                (incident_id, ev.timestamp.isoformat(), ev.src_ip, ev.method, ev.path, ev.safe_payload[:2000],
                  ev.status, det.attack_type.value, det.source, det.confidence,
                  json.dumps(det.rule_ids), json.dumps(det.evidence),
                  json.dumps(det.explanation) if det.explanation else None),

@@ -15,6 +15,7 @@ When an analyst marks an incident as a true or false positive:
 from __future__ import annotations
 
 import json
+import re
 import threading
 from pathlib import Path
 
@@ -27,6 +28,7 @@ FEEDBACK_FILE = Path("data/feedback/payloads.jsonl")
 PAYLOAD_LABELS = ("sqli", "xss", "abnormal")
 BEHAVIOUR = {"BF-001", "ABN-SCAN", "ABN-FLOOD", "SEQ-LSTM"}
 REVIEW_AFTER_FP = 2
+HIDDEN_VALUE = re.compile(r"(?:=|:\s*\")\*+(?=[&\"]|$)")
 
 
 class AdaptiveLearner:
@@ -99,6 +101,8 @@ class AdaptiveLearner:
         for d in dets:
             if set(d["rule_ids"] or []) & BEHAVIOUR or d["payload"] in seen:
                 continue  # request patterns are not payload training data
+            if HIDDEN_VALUE.search(d["payload"]):
+                continue  # the password was hidden, so this is not the text the model saw
             seen.add(d["payload"])
             label = "normal" if verdict == "false_positive" else d["attack_type"]
             if label == "normal" or label in PAYLOAD_LABELS:

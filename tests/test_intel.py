@@ -98,3 +98,12 @@ def test_tool_client_retries_then_opens_circuit():
     assert calls["n"] == 6  # 3 calls x 2 attempts, then the breaker opens
     assert results[0]["ok"] is False and results[0]["attempts"] == 2
     assert results[3].get("circuit_open") is True
+
+
+def test_hidden_passwords_are_not_stored_or_used_for_retraining(tmp_path):
+    store = Store(str(tmp_path / "soc.db"))
+    ev = Event(datetime.now(timezone.utc), "203.0.113.9", "POST", "/login", body="username=a&password=hunter22", status=401)
+    inc = store.record_detection(Detection(ev, AttackType.SQLI, "rule", 0.9, ["SQLI-001"], ["e"]))[0]
+    assert store.detections(inc)[0]["payload"] == "/login username=a&password=********"
+    learner = AdaptiveLearner(store)
+    assert learner.record(inc, "false_positive", "arnav")["training_samples_added"] == 0

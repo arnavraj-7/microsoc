@@ -83,7 +83,7 @@ class HybridDetector:
         """Combine rule hits with a model prediction (split out so evaluation can batch the model)."""
         behaviour_hits = [d for d in rule_hits if set(d.rule_ids) & BEHAVIOUR_RULE_IDS]
         signature_hits = [d for d in rule_hits if not set(d.rule_ids) & BEHAVIOUR_RULE_IDS]
-        model_note = f"LSTM: {pred.label} ({pred.confidence:.2f}), focus on \"{pred.focus.strip()}\""
+        model_note = f"LSTM: {pred.label} ({pred.confidence:.2f}), focus on \"{explain.visible_focus(event, pred)}\""
         fused: list[Detection] = []
 
         for det in signature_hits:

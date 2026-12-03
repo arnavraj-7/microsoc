@@ -84,3 +84,29 @@ def test_session_model_catches_low_and_slow_brute_force(tmp_path):
     hits = [d for e in login for d in det.inspect(e)]
     assert hits and hits[0].attack_type is AttackType.BRUTE_FORCE and hits[0].rule_ids == ["SEQ-LSTM"]
     assert "failed logins" in hits[0].explanation["summary"]
+
+
+@pytest.mark.skipif(not SESSION.exists(), reason="train the session LSTM first")
+def test_a_few_mistyped_passwords_are_not_brute_force(tmp_path):
+    from datetime import timedelta
+
+    start = datetime(2026, 11, 27, tzinfo=timezone.utc)
+    pages = ["/", "/products", "/search", "/", "/products", "/search", "/", "/login"]
+    visit = [Event(start + timedelta(seconds=5 * i), "198.51.100.8", "GET", p, status=200) for i, p in enumerate(pages)]
+    visit += [Event(start + timedelta(seconds=45 + 6 * i), "198.51.100.8", "POST", "/login",
+                    body="username=priya&password=oops", status=401) for i in range(4)]
+    det = HybridDetector(model_path=tmp_path / "missing.pt")
+    assert not any(det.inspect(e) for e in visit)
+
+
+@needs_model
+def test_passwords_are_hidden_but_still_inspected():
+    event = Event(datetime(2026, 11, 27, tzinfo=timezone.utc), "203.0.113.7", "POST", "/login",
+                  body="username=admin&password=s3cret%27+OR+%271%27%3D%271", status=401)
+    hits = HybridDetector(session_path=None).inspect(event)
+    assert any("SQLI-001" in d.rule_ids for d in hits)
+    for d in hits:
+        assert "s3cret" not in str(d.to_dict()) and "OR '1" not in str(d.to_dict())
+        ex = d.explanation
+        assert ex["payload"] == event.safe_payload and len(event.safe_payload) == len(event.payload)
+        assert "username=admin&password=***" in ex["payload"]

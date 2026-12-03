@@ -54,6 +54,12 @@ def attention_spans(payload: str, attention: list[float], top: int = 3, ratio: f
              "label": f"model attention {w:.0%}"} for w, s, e in sorted(scored, key=lambda x: x[1])]
 
 
+def visible_focus(event, pred) -> str:
+    """The text the model focused on, unless that would reveal a hidden password."""
+    focus = pred.focus.strip()
+    return focus if focus in event.safe_payload else "a hidden password field"
+
+
 def build(det: Detection, signatures: list[Signature], pred=None) -> dict:
     """Explanation for one detection. ``pred`` is the payload model's Prediction, if any."""
     payload = det.event.payload
@@ -77,7 +83,7 @@ def build(det: Detection, signatures: list[Signature], pred=None) -> dict:
             factors.append({"factor": line, "weight": round(det.confidence, 3)})
 
     return {
-        "payload": payload[:MAX_PAYLOAD],
+        "payload": det.event.safe_payload[:MAX_PAYLOAD],
         "highlights": sorted(highlights, key=lambda h: (h["start"], h["source"])),
         "factors": factors,
         "model": model,
@@ -98,11 +104,12 @@ def summarize(det: Detection, matched: list[Signature], pred=None) -> str:
         reasons.append("the session model recognised the pattern in the " + session[0].split(" over the ", 1)[-1])
     if behaviour or session:
         pred = None  # the payload model says nothing about request patterns
+    focus = visible_focus(det.event, pred)[:40] if pred is not None else ""
     if pred is not None and not matched:
-        reasons.append(f"the BiLSTM is {pred.confidence:.0%} sure, focusing on \"{pred.focus.strip()[:40]}\", "
+        reasons.append(f"the BiLSTM is {pred.confidence:.0%} sure, focusing on \"{focus}\", "
                        "although no signature matched (likely obfuscated)")
     elif pred is not None and pred.label == det.attack_type.value:
-        reasons.append(f"the BiLSTM agrees ({pred.confidence:.0%}), focusing on \"{pred.focus.strip()[:40]}\"")
+        reasons.append(f"the BiLSTM agrees ({pred.confidence:.0%}), focusing on \"{focus}\"")
     if not reasons:
         reasons.append("of the detector output")
     return f"Flagged as {kind} ({det.confidence:.0%} confidence) because " + "; ".join(reasons) + "."

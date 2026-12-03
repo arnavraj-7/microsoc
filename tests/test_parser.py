@@ -39,3 +39,13 @@ def test_parses_json_line_with_body():
 def test_skips_garbage_and_blank_lines():
     events = list(parse_lines(["", "not a log line", "{bad json", CLF]))
     assert len(events) == 1
+
+
+def test_hide_passwords():
+    from microsoc.events import hide_passwords
+
+    assert hide_passwords("username=a&password=abc&x=1") == "username=a&password=***&x=1"
+    assert hide_passwords("log=root&pwd=t%40or") == "log=root&pwd=****"
+    assert hide_passwords('{"user": "a", "password": "a\\"bc"}').endswith('"password": "*****"}')
+    for text in ("q=password", "id=1 UNION SELECT username,password FROM users", "compass=north"):
+        assert hide_passwords(text) == text
