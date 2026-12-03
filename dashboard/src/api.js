@@ -48,8 +48,8 @@ export const api = {
   adaptive: () => request('/api/adaptive'),
   // Detector mode, LLM in use, demo shop status.
   health: () => request('/api/health'),
-  // SOC copilot. Each question is sent alone, without the earlier messages.
-  ask: (question) => request('/api/copilot', { method: 'POST', body: JSON.stringify({ question }) }),
+  // SOC copilot. `history`: earlier messages of the same chat, [{role: 'user'|'assistant', text}], oldest first.
+  ask: (question, history = []) => request('/api/copilot', { method: 'POST', body: JSON.stringify({ question, history }) }),
 }
 
 /** Subscribe to the backend WebSocket; reconnects automatically. */

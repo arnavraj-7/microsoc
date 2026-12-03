@@ -24,6 +24,7 @@ import ThemeToggle from './components/ThemeToggle'
 import ThreatIntel from './components/ThreatIntel'
 import { Empty, Panel } from './components/ui'
 import { tabFeatures } from './features/registry'
+import { useCopilotChats } from './lib/useCopilotChats'
 
 // Loaded on demand as its own file, because the diagram library is big.
 const ResponseFlow = lazy(() => import('./components/ResponseFlow'))
@@ -64,9 +65,9 @@ export default function App() {
   const [health, setHealth] = useState(null)
   // Name written into the audit trail with each decision. Remembered in this browser.
   const [analyst, setAnalyst] = useState(() => localStorage.getItem('analyst') || 'analyst')
-  // Copilot chat lives here, not in the Copilot page, so it survives switching pages
-  // (and an answer that arrives while another page is open is not lost).
-  const [chat, setChat] = useState({ messages: [], busy: false })
+  // Copilot chats live here, not in the Copilot page, so they survive switching pages
+  // (and an answer that arrives while another page is open is not lost). Saved in this browser.
+  const copilot = useCopilotChats()
   // Pending timeout of scheduleRefresh. A ref, because changing it must not redraw the page.
   const timer = useRef(null)
 
@@ -106,7 +107,7 @@ export default function App() {
   // Lets other sections (campaigns, honeypot) jump to an incident on the overview.
   const openIncident = useCallback((id) => { setSelected(id); setTab('overview') }, [])
   // Props that every section component receives. Each one takes what it needs.
-  const shared = { stats, events, incidents, analyst, refreshKey, refresh, openIncident, chat, setChat }
+  const shared = { stats, events, incidents, analyst, refreshKey, refresh, openIncident, copilot }
 
   const tabs = [
     { id: 'overview', label: 'Overview' },

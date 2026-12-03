@@ -117,3 +117,31 @@ def test_hidden_passwords_are_not_stored_or_used_for_retraining(tmp_path):
     assert store.detections(inc)[0]["payload"] == "/login username=a&password=********"
     learner = AdaptiveLearner(store)
     assert learner.record(inc, "false_positive", "arnav")["training_samples_added"] == 0
+
+
+def test_copilot_gives_the_model_the_chat_so_far(monkeypatch):
+    """Earlier messages of the chat go to the model before the new question, in order."""
+    from langchain_core.messages import AIMessage
+
+    from microsoc import copilot as copilot_mod
+
+    seen = []
+
+    class FakeModel:
+        def bind_tools(self, tools):
+            return self
+
+        async def ainvoke(self, messages):
+            seen.extend(messages)
+            return AIMessage("ok")
+
+    monkeypatch.setattr(copilot_mod.llm_providers, "model_names", lambda: [("fake", "fake-model")])
+    monkeypatch.setattr(copilot_mod.llm_providers, "make_model", lambda provider, model: FakeModel())
+    store = Store(":memory:")
+    bot = Copilot(store, Correlator(store), AdaptiveLearner(store))
+    history = [{"role": "user", "text": "who attacked most?"}, {"role": "assistant", "text": "203.0.113.9"}]
+    r = asyncio.run(bot.ask("and what did it do?", history))
+
+    assert r["answer"] == "ok"
+    assert [type(m).__name__ for m in seen] == ["SystemMessage", "HumanMessage", "AIMessage", "HumanMessage"]
+    assert [m.content for m in seen[1:]] == ["who attacked most?", "203.0.113.9", "and what did it do?"]

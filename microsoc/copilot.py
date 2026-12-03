@@ -28,6 +28,7 @@ from microsoc.store import Store
 
 log = logging.getLogger(__name__)
 TIMEOUT = 25.0  # seconds per model, before the next one is tried
+HISTORY_TURNS = 10  # earlier messages of the chat given to the model; older ones are left out
 # Attack type -> the words used in answers.
 LABEL = {"sqli": "SQL injection", "xss": "XSS", "brute_force": "brute force", "abnormal": "abnormal activity"}
 # Offline mode: words that tell which attack type the question is about; the first match wins.
@@ -97,24 +98,29 @@ class Copilot:
              "firewall", "overview", "detector_feedback")
 
     # ------------------------------------------------------------------ answering
-    async def ask(self, question: str) -> dict:
+    async def ask(self, question: str, history: list[dict] | None = None) -> dict:
+        """Answer one question. ``history``: earlier messages of the chat, [{role, text}], oldest first."""
         # Best model first; the offline parser is the last resort and needs no network.
         for provider, name in llm_providers.model_names():
             try:
-                return await asyncio.wait_for(self._ask_llm(question, provider, name), TIMEOUT)
+                return await asyncio.wait_for(self._ask_llm(question, provider, name, history or []), TIMEOUT)
             except Exception as exc:
                 log.warning("copilot LLM %s failed, trying next: %s", name, exc)
         return self._ask_offline(question)
 
-    async def _ask_llm(self, question: str, provider: str, model: str) -> dict:
+    async def _ask_llm(self, question: str, provider: str, model: str, history: list[dict]) -> dict:
         # Imported here because the offline mode does not need LangChain.
-        from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
+        from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
         from langchain_core.tools import StructuredTool
 
         # LangChain reads each method's signature and docstring to describe the tool to the model.
         tools = {name: StructuredTool.from_function(getattr(self, name), name=name) for name in self.TOOLS}
         llm = llm_providers.make_model(provider, model).bind_tools(list(tools.values()))
-        messages: list[Any] = [SystemMessage(SYSTEM), HumanMessage(question)]
+        # The chat so far comes first, so a follow-up like "block details for the second one" makes sense.
+        # Only the text is kept: the lookups of earlier answers are not repeated.
+        earlier = [HumanMessage(t["text"]) if t["role"] == "user" else AIMessage(t["text"])
+                   for t in history[-HISTORY_TURNS:] if t.get("text")]
+        messages: list[Any] = [SystemMessage(SYSTEM), *earlier, HumanMessage(question)]
         used = []
         for _ in range(5):  # at most 5 rounds, so a confused model cannot loop forever
             reply = await llm.ainvoke(messages)

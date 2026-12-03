@@ -116,9 +116,16 @@ class Feedback(BaseModel):
     note: str = Field(default="", max_length=500)
 
 
-# A plain-English question for the copilot.
+# One earlier message of the same chat, so the copilot can follow up ("and the second one?").
+class Turn(BaseModel):
+    role: Literal["user", "assistant"]
+    text: str = Field(max_length=4000)
+
+
+# A plain-English question for the copilot, with the chat so far (oldest first).
 class Question(BaseModel):
     question: str = Field(min_length=1, max_length=500)
+    history: list[Turn] = Field(default=[], max_length=40)
 
 
 @app.get("/api/health")
@@ -175,7 +182,7 @@ def adaptive():
 # Read-only question answering; it can never change anything.
 @app.post("/api/copilot")
 async def copilot(body: Question):
-    return await app.state.copilot.ask(body.question)
+    return await app.state.copilot.ask(body.question, [t.model_dump() for t in body.history])
 
 
 # Names of the plugins that loaded.
