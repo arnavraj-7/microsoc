@@ -1,7 +1,9 @@
 """Multi-agent incident response (LangGraph).
 
-    investigator → risk_assessor → planner ─┬─(needs approval)→ approval ⏸ ─┐
-                                             └───────────────────────────────┴→ responder → verifier → reporter
+    investigator -> risk_assessor -> planner -+-(needs approval)-> approval (pause) -+
+                                              |                                      |
+                                              +--------------------------------------+-> responder
+    responder -> verifier -> reporter
 
 Each node is a specialised agent with one job, and they share findings through the graph state:
 
@@ -20,6 +22,14 @@ Each node is a specialised agent with one job, and they share findings through t
 
 Every agent writes a plain-English ``note`` to the audit trail, which the dashboard shows
 as the agents' conversation.
+
+Where it sits: the pipeline (``microsoc/api/pipeline.py``) calls ``ResponseAgent.run`` for a new or escalated
+incident, and ``decide`` / ``resume`` when an analyst answers. The app calls ``recover`` at startup and
+``rollback`` after a false-positive verdict.
+
+LangGraph is the library that runs these steps as a graph: each node is a function that receives the
+shared state and returns the fields it changed. After each step the state is saved (a checkpoint).
+Only the Planner uses an LLM; all other nodes are ordinary code.
 """
 
 from __future__ import annotations
@@ -40,26 +50,31 @@ from microsoc.correlation import Correlator
 from microsoc.store import Store
 
 log = logging.getLogger(__name__)
-CONTAINMENT_TOOLS = {"block_ip", "rate_limit"}
-UNCERTAIN_CONFIDENCE = 0.7
-FALLBACK_RPM = 1
+CONTAINMENT_TOOLS = {"block_ip", "rate_limit"}  # actions that affect a visitor (an alert does not)
+UNCERTAIN_CONFIDENCE = 0.7  # if even the best detection is below this, a human must look
+FALLBACK_RPM = 1  # 1 request per minute is almost a block
 
 
+# The shared state. Details live in the store; the state mostly carries ids, so checkpoints stay small.
 class AgentState(TypedDict, total=False):
     incident_id: int
-    context: dict
-    uncertain: bool
-    planner: str
-    action_ids: list[int]
-    pending: list[int]
+    context: dict  # findings of the Investigator and Risk Assessor
+    uncertain: bool  # True: every containment action needs approval
+    planner: str  # who made the plan: an LLM name or "playbook"
+    action_ids: list[int]  # all actions of this run
+    pending: list[int]  # those waiting for a human
     outcome: str
 
 
 def build_graph(store: Store, tools: ToolClient, checkpointer, correlator: Correlator, learner: AdaptiveLearner):
+    # The nodes are defined inside this function so they can use store, tools etc. without putting them
+    # in the state (which must be saveable).
+    # note(): one line in the audit trail, shown on the dashboard as the agent talking.
     def note(agent: str, event: str, incident_id: int, text: str, action_id: int | None = None, **details) -> None:
         store.audit(agent, event, incident_id, action_id, note=text, **details)
 
     # ------------------------------------------------------------------ Investigator
+    # Collects facts, decides nothing. A failed lookup is recorded and the run goes on.
     async def investigator(state: AgentState) -> AgentState:
         inc = store.incident(state["incident_id"])
         ip = inc["src_ip"]
@@ -68,9 +83,11 @@ def build_graph(store: Store, tools: ToolClient, checkpointer, correlator: Corre
         campaigns = correlator.campaigns_for(inc["id"])
         dets = store.detections(inc["id"], limit=20)
         sources = sorted({d["source"] for d in dets})
+        # dict.fromkeys removes repeated summaries and keeps their order
         explanations = list(dict.fromkeys((d.get("explanation") or {}).get("summary") for d in dets[-5:]
                                           if (d.get("explanation") or {}).get("summary")))[:3]
         earlier = [i for i in history.get("incidents", []) if i["id"] != inc["id"]]
+        # findings = sentences for the note; context = data for the next agents
         findings = [f"{inc['detection_count']} detection(s) from {ip} via {', '.join(sources) or 'n/a'}"]
         if reputation.get("ok"):
             findings.append(f"reputation {reputation.get('score', 0)}/100 ({reputation.get('source')}: "
@@ -89,6 +106,7 @@ def build_graph(store: Store, tools: ToolClient, checkpointer, correlator: Corre
             "campaigns": [{k: c[k] for k in ("id", "kind", "description", "ips", "attack_types")} for c in campaigns],
             "explanations": explanations,
             "sources": sources,
+            # Leading underscore: for the risk score only, the Planner node strips it from what the LLM sees
             "_history_raw": history if history.get("ok") else None,
         }
         note("investigator", "investigation_done", inc["id"], "; ".join(findings) + ".",
@@ -96,6 +114,7 @@ def build_graph(store: Store, tools: ToolClient, checkpointer, correlator: Corre
         return {"context": context}
 
     # ------------------------------------------------------------------ Risk Assessor
+    # Scores the incident and decides whether a human must check every containment action.
     async def risk_assessor(state: AgentState) -> AgentState:
         inc = store.incident(state["incident_id"])
         ctx = dict(state.get("context") or {})
@@ -104,12 +123,13 @@ def build_graph(store: Store, tools: ToolClient, checkpointer, correlator: Corre
                         history=ctx.get("_history_raw"), reliability=reliability)
         store.update_incident(inc["id"], risk_score=result["score"], severity=result["severity"])
 
+        # Any one of these reasons makes the case uncertain
         reasons = []
         if inc["max_confidence"] < UNCERTAIN_CONFIDENCE:
             reasons.append(f"low detector confidence ({inc['max_confidence']:.2f})")
         if ctx.get("sources") == ["lstm"]:
             reasons.append("only the model flagged it, no rule confirms")
-        if reliability < 0.75:
+        if reliability < 0.75:  # learned from analyst verdicts, see microsoc/adaptive.py
             reasons.append(f"rules involved are often false positives ({reliability:.0%} reliable)")
         if learner.needs_review(inc["src_ip"]):
             reasons.append("analysts marked this IP as a false positive before")
@@ -125,6 +145,7 @@ def build_graph(store: Store, tools: ToolClient, checkpointer, correlator: Corre
         return {"context": ctx, "uncertain": uncertain}
 
     # ------------------------------------------------------------------ Planner
+    # Turns the plan into stored actions and decides for each one whether it needs approval.
     async def planner(state: AgentState) -> AgentState:
         inc = store.incident(state["incident_id"])
         ctx = {k: v for k, v in (state.get("context") or {}).items() if not k.startswith("_")}
@@ -132,6 +153,7 @@ def build_graph(store: Store, tools: ToolClient, checkpointer, correlator: Corre
         store.update_incident(inc["id"], summary=plan_.summary, reasoning=plan_.reasoning)
         action_ids, pending = [], []
         for act in plan_.actions:
+            # block_ip always; rate_limit only if uncertain; send_alert never
             needs = act.tool in CRITICAL_TOOLS or (state.get("uncertain") and act.tool in CONTAINMENT_TOOLS)
             aid = store.add_action(inc["id"], act.tool, act.args, act.why, requires_approval=needs)
             action_ids.append(aid)
@@ -146,6 +168,7 @@ def build_graph(store: Store, tools: ToolClient, checkpointer, correlator: Corre
             store.audit("planner", "approval_requested", inc["id"], pending=pending)
         return {"planner": planner_name, "action_ids": action_ids, "pending": pending}
 
+    # Conditional edge: skip the pause if nothing needs approval
     def route_after_plan(state: AgentState) -> str:
         return "approval" if state.get("pending") else "responder"
 
@@ -156,6 +179,7 @@ def build_graph(store: Store, tools: ToolClient, checkpointer, correlator: Corre
         return {"pending": []}
 
     # ------------------------------------------------------------------ Responder
+    # Calls the MCP tool of one stored action and saves its answer.
     async def run_action(aid: int, actor: str = "responder") -> None:
         act = store.action(aid)
         result = await tools.call(act["tool"], act["args"])
@@ -163,6 +187,7 @@ def build_graph(store: Store, tools: ToolClient, checkpointer, correlator: Corre
         store.audit(actor, "action_executed" if result.get("ok") else "action_failed",
                     act["incident_id"], aid, tool=act["tool"], result=result)
 
+    # Runs approved actions only: rejected ones are skipped, and after a crash the ones already done are too.
     async def responder(state: AgentState) -> AgentState:
         for aid in state["action_ids"]:
             if store.action(aid)["status"] == "approved":
@@ -170,10 +195,12 @@ def build_graph(store: Store, tools: ToolClient, checkpointer, correlator: Corre
         return {}
 
     # ------------------------------------------------------------------ Verifier
+    # Checks every action; failed ones get one retry, and an unverified block gets the fallback.
     async def verifier(state: AgentState) -> AgentState:
         action_ids = list(state["action_ids"])
         for aid in list(action_ids):
             act = store.action(aid)
+            # Skip actions that never ran (e.g. rejected)
             if act["status"] not in ("executed", "failed") or act["status"] == "failed" and not act.get("result"):
                 continue
             check = await verify_action(tools, act) if act["status"] == "executed" else {
@@ -209,16 +236,19 @@ def build_graph(store: Store, tools: ToolClient, checkpointer, correlator: Corre
         return {"action_ids": action_ids}
 
     # ------------------------------------------------------------------ Reporter
+    # Sets the final incident status and stores the report.
     async def reporter(state: AgentState) -> AgentState:
         inc_id = state["incident_id"]
         acts = [store.action(a) for a in state["action_ids"]]
+        # A failed action does not count as failure if some containment was verified
         failed = [a for a in acts if a["status"] == "failed" and not any(
             b["status"] == "verified" and b["tool"] in CONTAINMENT_TOOLS for b in acts)]
         contained = [a for a in acts if a["tool"] in CONTAINMENT_TOOLS and a["status"] == "verified"]
         if failed:
             outcome = "action_failed"
         elif any(a["tool"] == "block_ip" for a in contained):
-            outcome = "mitigated"
+            outcome = "mitigated"  # attacker blocked
+        # only the verifier's fallback rate limit is in place
         elif any(a["status"] == "verified" and a["requires_approval"] == 0 and "Fallback" in (a["reasoning"] or "")
                  for a in contained):
             outcome = "contained"
@@ -234,6 +264,7 @@ def build_graph(store: Store, tools: ToolClient, checkpointer, correlator: Corre
              outcome=outcome, contained=[a["tool"] for a in contained], failed=[a["tool"] for a in failed])
         return {"outcome": outcome}
 
+    # Wire the nodes together in the order shown at the top of this file
     g = StateGraph(AgentState)
     for name, fn in [("investigator", investigator), ("risk_assessor", risk_assessor), ("planner", planner),
                      ("approval", approval), ("responder", responder), ("verifier", verifier), ("reporter", reporter)]:
@@ -246,7 +277,7 @@ def build_graph(store: Store, tools: ToolClient, checkpointer, correlator: Corre
     g.add_edge("responder", "verifier")
     g.add_edge("verifier", "reporter")
     g.add_edge("reporter", END)
-    return g.compile(checkpointer=checkpointer)
+    return g.compile(checkpointer=checkpointer)  # the checkpointer saves the state, so a pause survives a restart
 
 
 class ResponseAgent:
@@ -259,12 +290,15 @@ class ResponseAgent:
         self.correlator = correlator or Correlator(store)
         self.learner = learner or AdaptiveLearner(store)
         self.graph = build_graph(store, self.tools, checkpointer, self.correlator, self.learner)
-        self._threads: dict[int, str] = {}
+        self._threads: dict[int, str] = {}  # incident -> its latest run (LangGraph calls a run a "thread")
 
     def _config(self, thread_id: str) -> dict:
+        """LangGraph setting that says which saved run to use."""
         return {"configurable": {"thread_id": thread_id}}
 
     async def run(self, incident_id: int) -> dict:
+        """Start a new run for an incident. Returns when it is finished or paused for approval."""
+        # A new id per run, because an escalated incident can run more than once
         thread_id = f"incident-{incident_id}-{uuid.uuid4().hex[:8]}"
         self._threads[incident_id] = thread_id
         self.store.update_incident(incident_id, agent_thread=thread_id)
@@ -285,9 +319,11 @@ class ResponseAgent:
         return self.store.action(action_id)
 
     def ready_to_resume(self, incident_id: int) -> bool:
+        """True once no action of this incident is waiting for a decision."""
         return not self.store.actions(incident_id, status="awaiting_approval")
 
     def _thread(self, incident_id: int) -> str:
+        """Id of the latest run: from memory, or from the database after a restart."""
         inc = self.store.incident(incident_id)
         thread_id = self._threads.get(incident_id) or (inc or {}).get("agent_thread")
         if not thread_id:
@@ -295,6 +331,7 @@ class ResponseAgent:
         return thread_id
 
     async def resume(self, incident_id: int) -> dict:
+        """Continue a paused run from its checkpoint, right after the approval pause."""
         return await self.graph.ainvoke(Command(resume=True), self._config(self._thread(incident_id)),
                                         durability="sync")
 
@@ -307,12 +344,13 @@ class ResponseAgent:
                 continue
             cfg = self._config(inc["agent_thread"])
             snapshot = await self.graph.aget_state(cfg)
-            if not snapshot.next:
+            if not snapshot.next:  # no next node: that run had already finished
                 continue
             waiting = snapshot.interrupts or "approval" in snapshot.next
             if waiting and not self.ready_to_resume(inc["id"]):
                 continue  # still waiting for the analyst: nothing to do
             self.store.audit("agent", "run_recovered", inc["id"], next=list(snapshot.next))
+            # Paused at approval: answer the interrupt. Crashed in between: None = go on from the checkpoint.
             await self.graph.ainvoke(Command(resume=True) if waiting else None, cfg, durability="sync")
             recovered.append(inc["id"])
         return recovered

@@ -12,10 +12,12 @@ from microsoc.plugins import honeypot
 
 
 def event(path, body=""):
+    """A request to a path; with a body it is a POST."""
     return Event(datetime.now(timezone.utc), "192.0.2.9", "POST" if body else "GET", path, body=body)
 
 
 def test_trap_pages_look_real():
+    """Every trap page answers like a real one, fake login error and fake secrets included."""
     app = Flask(__name__)
     app.register_blueprint(trap_pages.bp)
     client = app.test_client()
@@ -26,6 +28,7 @@ def test_trap_pages_look_real():
 
 
 def test_honeypot_rule_flags_traps_only():
+    """The rule is added once and matches trap paths only, not similar real paths."""
     rules = RuleEngine()
     honeypot.install(rules)
     honeypot.install(rules)  # installing twice must not duplicate the rule
@@ -38,6 +41,7 @@ def test_honeypot_rule_flags_traps_only():
 
 
 def test_honeypot_profiles_group_by_ip():
+    """Hits are grouped into one profile per IP with paths and usernames; other attacks are ignored."""
     rows = [
         {"src_ip": "192.0.2.9", "ts": "2026-01-01T10:00:00", "path": "/admin", "payload": "/admin",
          "rule_ids": ["HP-001"], "incident_id": 3},

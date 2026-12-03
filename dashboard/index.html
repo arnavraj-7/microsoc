@@ -2,11 +2,13 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <!-- The only HTML page. src/main.jsx draws the whole dashboard into the root element below. -->
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>MicroSOC: Security Operations Center</title>
     <script>
       // Set the theme before the first paint, so the page does not flash.
+      // First choice: what the user picked with the theme button. Otherwise follow the operating system.
       const saved = localStorage.getItem('theme')
       if (saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches) {
         document.documentElement.classList.add('dark')

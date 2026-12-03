@@ -1,26 +1,33 @@
-﻿import { useMemo } from 'react'
+﻿/* Two charts on the overview (Recharts): traffic over time and detections by attack type. */
+import { useMemo } from 'react'
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, LabelList, XAxis, YAxis } from 'recharts'
 import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent } from '@/components/ui/chart'
 import { ATTACK_LABEL } from '../api'
 import { TYPE_COLOR } from './attackColors'
 import { Panel } from './ui'
 
+// Traffic chart: one point per 10 s, over the last 5 minutes.
 const BUCKET_MS = 10_000
 const WINDOW_MS = 5 * 60_000
+// The three verdicts of an event. ChartContainer turns each colour into a --color-KEY variable.
 const TRAFFIC = {
   clean: { label: 'Clean', color: 'var(--sev-low)' },
   threat: { label: 'Threat', color: 'var(--sev-critical)' },
   blocked: { label: 'Blocked', color: 'var(--ok)' },
 }
 
+/** Requests per 10 s by verdict. `events` is the live list held by App. */
 export function TrafficChart({ events }) {
   const data = useMemo(() => {
     const now = Date.now()
+    // Round down to a whole bucket, so start lines up with the buckets of the events below.
     const start = Math.floor((now - WINDOW_MS) / BUCKET_MS) * BUCKET_MS
     const buckets = new Map()
+    // Create all buckets first: a quiet period must show as zero, not as a gap.
     for (let t = start; t <= now; t += BUCKET_MS) buckets.set(t, { t, clean: 0, threat: 0, blocked: 0 })
     for (const e of events) {
       const t = Math.floor(new Date(e.timestamp).getTime() / BUCKET_MS) * BUCKET_MS
+      // Events older than 5 minutes have no bucket and are left out.
       const b = buckets.get(t)
       if (b) b[e.verdict] = (b[e.verdict] || 0) + 1
     }
@@ -31,6 +38,7 @@ export function TrafficChart({ events }) {
     <Panel title="Traffic in the last 5 minutes" className="h-full">
       <ChartContainer config={TRAFFIC} className="aspect-auto h-56 w-full">
         <AreaChart data={data} margin={{ left: -24, right: 20, top: 8 }}>
+          {/* Colour fade under each line. */}
           <defs>
             {Object.keys(TRAFFIC).map((k) => (
               <linearGradient key={k} id={`fill-${k}`} x1="0" y1="0" x2="0" y2="1">
@@ -40,6 +48,7 @@ export function TrafficChart({ events }) {
             ))}
           </defs>
           <CartesianGrid vertical={false} strokeDasharray="3 5" />
+          {/* interval 5 = a label on every sixth point, so once a minute. */}
           <XAxis dataKey="label" tick={{ fill: 'var(--muted-foreground)' }} tickLine={false} axisLine={false} tickMargin={8} interval={5} />
           <YAxis allowDecimals={false} tick={{ fill: 'var(--muted-foreground)' }} tickLine={false} axisLine={false} />
           <ChartTooltip content={<ChartTooltipContent />} />
@@ -54,8 +63,10 @@ export function TrafficChart({ events }) {
   )
 }
 
+// Text for the tooltip.
 const DETECTIONS = { value: { label: 'Detections' } }
 
+/** Detections per attack type, and how many came from rules, the model or both (GET /api/stats). */
 export function AttackTypeChart({ stats }) {
   const byType = stats?.by_attack_type || {}
   const bySource = stats?.by_source || {}
@@ -65,6 +76,7 @@ export function AttackTypeChart({ stats }) {
     <Panel title="Detections by type" className="h-full">
       <ChartContainer config={DETECTIONS} className="aspect-auto h-48 w-full">
         <BarChart data={data} layout="vertical" margin={{ left: 4, right: 28 }} barCategoryGap={10}>
+          {/* With no data yet, use 0 to 1 so the axis still has a valid range. */}
           <XAxis type="number" hide domain={[0, empty ? 1 : 'dataMax']} />
           <YAxis type="category" dataKey="name" width={96} tick={{ fill: 'var(--muted-foreground)' }} tickLine={false} axisLine={false} />
           <ChartTooltip cursor={false} content={<ChartTooltipContent hideLabel />} />

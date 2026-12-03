@@ -1,8 +1,11 @@
+// Honeypot page (plugin): who opened a trap page that no real user would visit.
+// Data: GET /api/honeypot (plugins/honeypot.py), one profile per IP. Only usernames are listed, not passwords.
 import { useEffect, useState } from 'react'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { time } from '../api'
 import { Empty, Panel } from '../components/ui'
 
+/** One row per attacker, with a link to the incident. Reloads when App refreshes. */
 function HoneypotPanel({ refreshKey, openIncident }) {
   const [profiles, setProfiles] = useState(null)
   useEffect(() => {

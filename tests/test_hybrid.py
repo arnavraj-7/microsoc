@@ -1,3 +1,8 @@
+"""The hybrid detector: rules, payload BiLSTM, session LSTM and their explanations (microsoc/detection).
+
+Tests that need trained weights are skipped if the files in models/ are missing.
+"""
+
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -13,11 +18,13 @@ needs_model = pytest.mark.skipif(not MODEL.exists(), reason="train the LSTM firs
 
 
 def ev(query, path="/products"):
+    """A GET request with this query string."""
     return Event(timestamp=datetime(2026, 11, 27, tzinfo=timezone.utc), src_ip="203.0.113.7",
                  method="GET", path=path, query=query, status=200)
 
 
 def test_rules_only_mode_without_weights(tmp_path):
+    """Without weights the detector still works, with the rules alone."""
     det = HybridDetector(model_path=tmp_path / "missing.pt", session_path=None)
     assert det.mode == "rules-only"
     hits = det.inspect(ev("id=1 UNION SELECT 1,2"))
@@ -26,6 +33,7 @@ def test_rules_only_mode_without_weights(tmp_path):
 
 @needs_model
 def test_rule_and_model_agree_is_hybrid():
+    """Rule and model agree: a hybrid detection with very high confidence."""
     hits = HybridDetector().inspect(ev("id=1' UNION SELECT username,password FROM users--"))
     sqli = [d for d in hits if d.attack_type is AttackType.SQLI]
     assert sqli and sqli[0].source == "hybrid" and sqli[0].confidence > 0.95
@@ -39,6 +47,7 @@ def test_rule_and_model_agree_is_hybrid():
     ("q=<dEtAiLs open oNtOgGlE=prompt(1)>", AttackType.XSS),  # rare event handler
 ])
 def test_model_catches_obfuscation_missed_by_rules(query, attack):
+    """Obfuscated payloads that no rule matches are caught by the model alone."""
     assert RuleEngine().inspect(ev(query)) == []
     hits = HybridDetector().inspect(ev(query))
     assert any(d.source == "lstm" and (attack is None or d.attack_type is attack) for d in hits)
@@ -47,10 +56,12 @@ def test_model_catches_obfuscation_missed_by_rules(query, attack):
 @needs_model
 @pytest.mark.parametrize("query", ["q=red+shoes&sort=price", "user=o'brien&page=2", "id=4521"])
 def test_benign_stays_clean(query):
+    """Ordinary requests, an apostrophe in a name included, raise nothing."""
     assert HybridDetector().inspect(ev(query)) == []
 
 
 def test_every_detection_is_explained(tmp_path):
+    """The explanation highlights the exact matched text and names the rule."""
     det = HybridDetector(model_path=tmp_path / "missing.pt", session_path=None)
     [hit] = det.inspect(ev("id=1 UNION SELECT name FROM users"))
     ex = hit.explanation
@@ -61,6 +72,7 @@ def test_every_detection_is_explained(tmp_path):
 
 @needs_model
 def test_explanation_includes_model_attention():
+    """A model-only hit is explained by the characters the model paid attention to."""
     hits = HybridDetector().inspect(ev("id=1'||'x'='x"))
     ex = hits[0].explanation
     assert ex["model"]["label"] == "sqli"
@@ -73,6 +85,7 @@ SESSION = Path("models/session_lstm.pt")
 
 @pytest.mark.skipif(not SESSION.exists(), reason="train the session LSTM first")
 def test_session_model_catches_low_and_slow_brute_force(tmp_path):
+    """Guesses too slow for the rule are recognised by the session model."""
     from datetime import timedelta
 
     start = datetime(2026, 11, 27, tzinfo=timezone.utc)
@@ -88,6 +101,7 @@ def test_session_model_catches_low_and_slow_brute_force(tmp_path):
 
 @pytest.mark.skipif(not SESSION.exists(), reason="train the session LSTM first")
 def test_a_few_mistyped_passwords_are_not_brute_force(tmp_path):
+    """A shopper who mistypes a password a few times is not flagged."""
     from datetime import timedelta
 
     start = datetime(2026, 11, 27, tzinfo=timezone.utc)
@@ -101,6 +115,7 @@ def test_a_few_mistyped_passwords_are_not_brute_force(tmp_path):
 
 @needs_model
 def test_passwords_are_hidden_but_still_inspected():
+    """Passwords are still inspected for attacks but never appear in what is stored or shown."""
     event = Event(datetime(2026, 11, 27, tzinfo=timezone.utc), "203.0.113.7", "POST", "/login",
                   body="username=admin&password=s3cret%27+OR+%271%27%3D%271", status=401)
     hits = HybridDetector(session_path=None).inspect(event)

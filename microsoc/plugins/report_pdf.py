@@ -4,6 +4,9 @@
 
 Sections: 1 Summary, 2 Detection and analysis, 3 Containment, eradication and recovery,
 4 Timeline, 5 Post-incident activity. Needs ``fpdf2`` (pip install fpdf2).
+
+The Reports tab links here. Everything in the PDF is read from the store; no LLM is called here
+(the summary and reasoning were written earlier by the planner).
 """
 
 from __future__ import annotations
@@ -21,10 +24,11 @@ def clean(text) -> str:
     text = str(text if text is not None else "-")
     for a, b in {"→": "->", "✓": "OK", "✗": "X", "—": "-", "–": "-", "…": "...", "“": '"', "”": '"', "’": "'"}.items():
         text = text.replace(a, b)
-    return text.encode("latin-1", "replace").decode("latin-1")
+    return text.encode("latin-1", "replace").decode("latin-1")  # any other character becomes ?
 
 
 class Report(FPDF):
+    """Page layout: the header, the footer and the few text styles the report needs."""
     def __init__(self, incident_id: int):
         super().__init__()
         self.incident_id = incident_id
@@ -32,23 +36,27 @@ class Report(FPDF):
         self.add_page()
 
     def header(self):
+        """Top of every page; fpdf2 calls this by itself."""
         self.set_font("Helvetica", "B", 9)
         self.set_text_color(120)
         self.cell(0, 6, f"MicroSOC incident report #{self.incident_id}", align="R", new_x="LMARGIN", new_y="NEXT")
         self.set_text_color(0)
 
     def footer(self):
+        """Bottom of every page; fpdf2 calls this by itself."""
         self.set_y(-12)
         self.set_font("Helvetica", "", 8)
         self.set_text_color(120)
         self.cell(0, 6, f"Page {self.page_no()} - simulated actions only", align="C")
 
     def h1(self, text):
+        """Report title."""
         self.set_font("Helvetica", "B", 16)
         self.multi_cell(0, 9, clean(text), new_x="LMARGIN", new_y="NEXT")
         self.ln(2)
 
     def h2(self, text):
+        """Section heading on a grey-blue bar."""
         self.ln(3)
         self.set_font("Helvetica", "B", 12)
         self.set_fill_color(230, 236, 245)
@@ -56,10 +64,12 @@ class Report(FPDF):
         self.ln(1)
 
     def para(self, text, size=10, bold=False):
+        """A paragraph that wraps over as many lines as it needs."""
         self.set_font("Helvetica", "B" if bold else "", size)
         self.multi_cell(0, 5, clean(text), new_x="LMARGIN", new_y="NEXT")
 
     def field(self, name, value):
+        """One "name: value" line of the summary."""
         self.set_font("Helvetica", "B", 10)
         self.cell(45, 6, clean(name))
         self.set_font("Helvetica", "", 10)
@@ -67,6 +77,7 @@ class Report(FPDF):
 
 
 def mitre_for(store, incident_id: int) -> list[dict]:
+    """MITRE techniques, or nothing if the mitre plugin is not installed."""
     try:
         from microsoc.plugins import mitre
     except ImportError:
@@ -75,12 +86,14 @@ def mitre_for(store, incident_id: int) -> list[dict]:
 
 
 def build(store, incident_id: int) -> bytes:
+    """Build the whole PDF for one incident. Raises KeyError if it does not exist."""
     inc = store.incident(incident_id)
     if inc is None:
         raise KeyError(incident_id)
     detections = store.detections(incident_id, limit=50)
     actions = store.actions(incident_id)
     trail = store.audit_trail(incident_id)
+    # Analyst verdicts on this incident only.
     verdicts = [f for f in store.feedback(limit=500) if f["incident_id"] == incident_id]
 
     pdf = Report(incident_id)
@@ -103,7 +116,7 @@ def build(store, incident_id: int) -> bytes:
     if inc.get("reasoning"):
         pdf.para("Agent reasoning: " + inc["reasoning"])
         pdf.ln(1)
-    for d in detections[:15]:
+    for d in detections[:15]:  # enough evidence for a report, without filling many pages
         summary = (d.get("explanation") or {}).get("summary") or "; ".join(d.get("evidence") or [])
         pdf.para(f"{d['ts']}  {d['method']} {d['path']}  ({d['source']}, confidence {d['confidence']:.2f})", 9, bold=True)
         pdf.para("Payload: " + (d.get("payload") or "")[:300], 9)
@@ -115,18 +128,21 @@ def build(store, incident_id: int) -> bytes:
         pdf.para("No response actions were taken.")
     for a in actions:
         args = ", ".join(f"{k}={v}" for k, v in a["args"].items())
+        # One line per action: what ran, with which arguments, the status and who decided.
         line = f"{a['tool']}({args}): {a['status']}"
         if a.get("decided_by"):
             line += f", decided by {a['decided_by']}"
         pdf.para(line, 10, bold=True)
         if a.get("reasoning"):
             pdf.para(a["reasoning"], 9)
+        # The verifier's result: was the action really in effect?
         v = a.get("verification")
         if v:
             pdf.para(("Verified: " if v.get("verified") else "NOT verified: ") + str(v.get("check") or v.get("reason")), 9)
         pdf.ln(1)
 
     pdf.h2("4. Timeline")
+    # The audit trail in time order, with the agents' notes.
     for t in trail:
         note = (t.get("details") or {}).get("note")
         pdf.para(f"{t['ts']}  {t['actor']}: {t['event'].replace('_', ' ')}" + (f" - {note}" if note else ""), 8)
@@ -143,6 +159,7 @@ def build(store, incident_id: int) -> bytes:
     return bytes(pdf.output())
 
 
+# The PDF opens in the browser (inline) under a file name that names the incident.
 @router.get("/reports/{incident_id}.pdf")
 def report(incident_id: int, request: Request):
     try:

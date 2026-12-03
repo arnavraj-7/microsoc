@@ -1,3 +1,5 @@
+// The human-in-the-loop step. Used in ApprovalQueue and in IncidentDetail.
+// Sends the decision to POST /api/actions/{id}/decision.
 import { Check, X } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -8,13 +10,16 @@ export default function ActionButtons({ action, analyst, onDone }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
+  // `busy` stops a double click from sending two decisions.
   const decide = async (approve) => {
     setBusy(true)
     setError('')
     try {
       await api.decide(action.id, approve, analyst || 'analyst', '')
+      // Ask the parent to reload, so a decided action is no longer shown as waiting.
       onDone?.()
     } catch (e) {
+      // For example 409: the action was already decided somewhere else.
       setError(e.message)
     } finally {
       setBusy(false)

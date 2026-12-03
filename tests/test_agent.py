@@ -1,3 +1,8 @@
+"""The agent team (microsoc/agent): risk, plan checks, approval, execution, verification, fallback, recovery.
+
+No LLM and no network: the playbook plans and the live probe is stubbed, so results are repeatable.
+"""
+
 import asyncio
 from datetime import datetime, timezone
 
@@ -17,6 +22,7 @@ IP = "203.0.113.7"
 
 @pytest.fixture(autouse=True)
 def no_llm_no_probe(monkeypatch):
+    """Every test runs without an LLM (no keys) and without calling the demo app."""
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.delenv("MICROSOC_GCP_PROJECT", raising=False)
 
@@ -26,6 +32,7 @@ def no_llm_no_probe(monkeypatch):
 
 
 def incident(store, attack=AttackType.SQLI, n=1, conf=0.95):
+    """Store n detections from one IP, which become one incident, and return its id."""
     inc_id = None
     for _ in range(n):
         ev = Event(datetime.now(timezone.utc), IP, "GET", "/p", "id=1' or 1=1--", status=200)
@@ -34,11 +41,13 @@ def incident(store, attack=AttackType.SQLI, n=1, conf=0.95):
 
 
 def test_risk_and_severity():
+    """The risk formula gives sensible severities for a strong and a weak case."""
     assert severity_for(risk_score("sqli", 0.95, 5)) in ("high", "critical")
     assert severity_for(risk_score("abnormal", 0.5, 1)) == "medium"
 
 
 def test_validate_plan_drops_foreign_ip_and_forces_alert():
+    """An LLM plan cannot target another IP, cannot block for too long and always gets an alert."""
     inc = {"id": 1, "src_ip": IP, "attack_type": "sqli", "severity": "high", "risk_score": 80, "detection_count": 2}
     plan = ResponsePlan(summary="s", reasoning="r", actions=[
         PlannedAction(tool="block_ip", args={"ip": "8.8.8.8", "reason": "x"}, why="hallucinated target"),
@@ -51,6 +60,7 @@ def test_validate_plan_drops_foreign_ip_and_forces_alert():
 
 
 def test_low_risk_runs_without_approval():
+    """A weak incident only raises an alert, and that runs without asking a human."""
     store = Store(":memory:")
     inc_id = incident(store, AttackType.XSS, n=1, conf=0.6)
     agent = ResponseAgent(store, InMemorySaver())
@@ -62,6 +72,7 @@ def test_low_risk_runs_without_approval():
 
 
 def test_block_pauses_for_approval_then_executes_and_verifies():
+    """block_ip waits for a human; after approval it runs, is verified and is in the audit trail."""
     store = Store(":memory:")
     inc_id = incident(store, n=4)
     agent = ResponseAgent(store, InMemorySaver())
@@ -87,6 +98,7 @@ def test_block_pauses_for_approval_then_executes_and_verifies():
 
 
 def test_agents_leave_notes_in_order():
+    """Each agent writes its note in the right order, and a report is saved."""
     store = Store(":memory:")
     inc_id = incident(store, AttackType.XSS, n=1, conf=0.9)
     asyncio.run(ResponseAgent(store, InMemorySaver()).run(inc_id))
@@ -96,6 +108,7 @@ def test_agents_leave_notes_in_order():
 
 
 def test_uncertain_incident_needs_approval_even_for_rate_limit():
+    """A case only the model saw, with low confidence, needs approval even for a rate limit."""
     store = Store(":memory:")
     ev = Event(datetime.now(timezone.utc), IP, "POST", "/login", body="u=a&p=b", status=401)
     inc_id, _ = store.record_detection(Detection(ev, AttackType.BRUTE_FORCE, "lstm", 0.65, ["SEQ-LSTM"], ["session"]))
@@ -107,6 +120,7 @@ def test_uncertain_incident_needs_approval_even_for_rate_limit():
 
 
 def test_unverified_block_is_retried_then_falls_back_to_rate_limit(monkeypatch):
+    """If the block cannot be confirmed it is retried, then replaced by a strict rate limit."""
     async def failing_probe(ip):
         return {"probe": "sent", "status_code": 200, "passed": False}
     monkeypatch.setattr(verify_mod, "probe_blocked", failing_probe)
@@ -129,6 +143,7 @@ def test_unverified_block_is_retried_then_falls_back_to_rate_limit(monkeypatch):
 
 
 def test_recover_resumes_run_decided_while_down():
+    """Approved while the backend was down: a fresh agent finds the paused run and finishes it."""
     store = Store(":memory:")
     inc_id = incident(store, n=4)
     saver = InMemorySaver()
@@ -141,6 +156,7 @@ def test_recover_resumes_run_decided_while_down():
 
 
 def test_false_positive_rollback_unblocks():
+    """Marking a false positive lifts the block again."""
     store = Store(":memory:")
     inc_id = incident(store, n=4)
     agent = ResponseAgent(store, InMemorySaver())
@@ -158,6 +174,7 @@ def test_false_positive_rollback_unblocks():
 
 
 def test_rejected_block_is_not_executed():
+    """A rejected block never reaches the firewall."""
     store = Store(":memory:")
     inc_id = incident(store, n=4)
     agent = ResponseAgent(store, InMemorySaver())

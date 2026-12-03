@@ -1,5 +1,8 @@
+/* Global styles: Tailwind, the colours and fonts of both themes, and a few own animations.
+   Loaded once by main.jsx. */
 @import "tailwindcss";
 
+/* Dark mode is a class on the html element (see lib/theme.js), not only the OS setting. */
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* Every colour is defined twice: light here, dark below. Components only use the names. */
@@ -11,18 +14,22 @@
   --muted: #e9edf2;
   --muted-foreground: #566274;
   --border: #d8dee7;
+  /* Main accent: buttons and the selected section. */
   --primary: #2446c8;
   --primary-foreground: #ffffff;
+  /* Severity scale. Attack types reuse the same four colours (components/attackColors.js). */
   --sev-critical: #c4183a;
   --sev-high: #b3500c;
   --sev-medium: #8a6400;
   --sev-low: #1763b6;
+  /* ok: blocked, verified, contained. campaign: linked attacks. planner: the planner agent. */
   --ok: #0d7a4f;
   --campaign: #a3267f;
   --planner: #6b3fc4;
   color-scheme: light;
 }
 
+/* Same names with brighter colours that stand out on a dark background. */
 .dark {
   --background: #10161f;
   --foreground: #e6ebf3;
@@ -42,6 +49,7 @@
   color-scheme: dark;
 }
 
+/* Makes the colours known to Tailwind. `static` writes all of them out, even those no class uses. */
 @theme static {
   --font-sans: "Instrument Sans Variable", "Segoe UI", system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", "Cascadia Code", Consolas, monospace;
@@ -81,6 +89,7 @@
   --color-planner: var(--planner);
 }
 
+/* Defaults for plain HTML elements. */
 @layer base {
   * { border-color: var(--border); }
   html, body, #root { height: 100%; }
@@ -93,17 +102,21 @@
   button:not(:disabled) { cursor: pointer; }
 }
 
+/* A new threat row in the event feed lights up red, then fades. */
 @keyframes flash { from { background: color-mix(in srgb, var(--sev-critical) 25%, transparent); } to { background: transparent; } }
 .flash { animation: flash 1.2s ease-out; }
 
+/* Pulsing halo around the stage a run is in. --stage is set per stage in ResponseFlow.jsx. */
 @keyframes stage-pulse { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--stage) 22%, transparent); } }
 .stage-pulse { animation: stage-pulse 1.8s ease-in-out infinite; }
 
+/* Make the React Flow credit less prominent. */
 .react-flow .react-flow__attribution { background: transparent; opacity: 0.6; }
 
 /* Dark OpenStreetMap tiles */
 .dark .dark-map .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.9) saturate(0.4); }
 
+/* Respect the system setting for less motion. */
 @media (prefers-reduced-motion: reduce) {
   .flash, .stage-pulse, .animate-pulse { animation: none; }
 }

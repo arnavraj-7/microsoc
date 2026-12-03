@@ -1,3 +1,6 @@
+// Overview panel with everything about the selected incident, in four views:
+// Response (risk, actions, verdict), Agents (their notes), Evidence (detections), Timeline (audit trail).
+// Loads GET /api/incidents/{id}. App passes the id, the analyst name and `refreshKey`.
 import { CircleCheck, CircleX, FileText } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
@@ -11,6 +14,7 @@ import Explanation from './Explanation'
 import RiskGauge from './RiskGauge'
 import { Empty, Panel, SectionTitle, SeverityBadge, Status } from './ui'
 
+// Dot colour in the timeline, per audit-trail actor. Agents reuse their AgentNotes colour, others are grey.
 const ACTOR_COLOR = {
   detector: 'var(--sev-medium)',
   agent: 'var(--sev-low)',
@@ -18,6 +22,7 @@ const ACTOR_COLOR = {
   ...Object.fromEntries(Object.entries(AGENT_STYLE).map(([k, v]) => [k, v.color])),
 }
 
+/** Heading with content below it. */
 function Section({ title, children }) {
   return (
     <div>
@@ -27,6 +32,7 @@ function Section({ title, children }) {
   )
 }
 
+/** Result of the verifier agent: the state check, and for a blocked IP the HTTP answer of the live probe. */
 function Verification({ check }) {
   const Icon = check.verified ? CircleCheck : CircleX
   return (
@@ -42,14 +48,17 @@ function Verification({ check }) {
   )
 }
 
+/** The planned actions, each with its arguments, reasoning, status and verification. */
 function Actions({ actions, analyst, onChanged }) {
   if (actions.length === 0) return <p className="text-xs text-dim">Agents are analysing…</p>
   return (
     <ul className="space-y-2">
+      {/* The API sends newest first. Show them in the order they were planned. */}
       {[...actions].reverse().map((a) => (
         <li key={a.id} className="rounded-lg border border-edge p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="min-w-0 font-mono text-xs break-words">
+              {/* The 'reason' argument is left out, because the reasoning is shown below. */}
               <b>{a.tool}</b> {Object.entries(a.args).filter(([k]) => k !== 'reason').map(([k, v]) => `${k}=${v}`).join(', ')}
             </span>
             {a.status === 'awaiting_approval'
@@ -64,12 +73,15 @@ function Actions({ actions, analyst, onChanged }) {
   )
 }
 
+/** The panel itself. */
 export default function IncidentDetail({ incidentId, refreshKey, analyst, onChanged }) {
   const [data, setData] = useState(null)
+  // Report text while it is open, empty string while it is closed.
   const [report, setReport] = useState('')
 
   useEffect(() => {
     if (!incidentId) return
+    // Load again when App refreshed. `alive` ignores an answer that arrives after this panel moved on.
     let alive = true
     api.incident(incidentId).then((d) => alive && setData(d)).catch(() => {})
     return () => { alive = false }
@@ -79,6 +91,7 @@ export default function IncidentDetail({ incidentId, refreshKey, analyst, onChan
   if (!data) return <Panel title="Incident detail"><Empty>Loading…</Empty></Panel>
 
   const { incident: inc, detections, actions, timeline, campaigns = [] } = data
+  // Use the report the reporter agent stored. If there is none yet, ask the backend to write one.
   const showReport = () => (inc.report ? setReport(inc.report) : api.report(inc.id).then((r) => setReport(r.report)))
   return (
     <Panel title={`Incident #${inc.id}`}
@@ -93,6 +106,7 @@ export default function IncidentDetail({ incidentId, refreshKey, analyst, onChan
           </div>
         </div>
 
+        {/* Larger attack patterns this incident belongs to, found by the correlator. */}
         {campaigns.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {campaigns.map((c) => (
@@ -124,6 +138,7 @@ export default function IncidentDetail({ incidentId, refreshKey, analyst, onChan
             )}
             <Section title="Risk score"><RiskGauge incident={inc} timeline={timeline} /></Section>
             <Section title="Response actions"><Actions actions={actions} analyst={analyst} onChanged={onChanged} /></Section>
+            {/* Plugin features add their own parts here: ATT&CK badges and the replay. */}
             <Slot name="incident" incident={inc} detections={detections} actions={actions} />
             <Section title="Your verdict"><FeedbackButtons incident={inc} analyst={analyst} onDone={onChanged} /></Section>
           </TabsContent>
@@ -132,6 +147,7 @@ export default function IncidentDetail({ incidentId, refreshKey, analyst, onChan
 
           <TabsContent value="evidence" className="pt-3">
             <ul className="max-h-[640px] space-y-2 overflow-auto">
+              {/* The last 10 of the loaded detections, newest first. */}
               {detections.slice(-10).reverse().map((d) => (
                 <li key={d.id} className="space-y-1.5 rounded-lg border border-edge p-3">
                   <Explanation detection={d} />

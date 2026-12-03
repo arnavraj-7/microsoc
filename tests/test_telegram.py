@@ -6,6 +6,7 @@ from microsoc.plugins import telegram
 
 
 def test_telegram_message_and_callbacks():
+    """The message carries the right buttons, and only valid button data is accepted."""
     inc = {"id": 7, "attack_type": "sqli", "src_ip": "203.0.113.66", "severity": "critical", "risk_score": 92,
            "reasoning": "UNION SELECT"}
     action = {"id": 12, "tool": "block_ip", "args": {"ip": "203.0.113.66", "duration_minutes": 60}, "reasoning": "r"}
@@ -19,6 +20,7 @@ def test_telegram_message_and_callbacks():
 
 
 def test_telegram_button_press_decides_action():
+    """A button press reaches Pipeline.decide with the person's name, and the chat is updated."""
     calls = []
 
     class Pipeline:

@@ -1,12 +1,17 @@
+// Threat map page (plugin): where attacks come from.
+// Data: GET /api/geo (plugins/geoip.py), one entry per attacking IP with place, incident count and attack types.
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Bar, BarChart, LabelList, XAxis, YAxis } from 'recharts'
 import { ChartContainer } from '@/components/ui/chart'
 import { ATTACK_LABEL } from '../api'
 import { Empty, Panel } from '../components/ui'
 
+// Loaded on demand, because the map library is big.
 const LeafletMap = lazy(() => import('../components/LeafletMap'))
+// Label and colour of the country chart.
 const CONFIG = { incidents: { label: 'Incidents', color: 'var(--sev-critical)' } }
 
+/** Map on one side, countries and IPs on the other. Reloads when App refreshes. */
 function ThreatMap({ refreshKey }) {
   const [points, setPoints] = useState(null)
 
@@ -15,6 +20,7 @@ function ThreatMap({ refreshKey }) {
   }, [refreshKey])
 
   if (!points) return <Panel title="Threat map"><Empty>Loading…</Empty></Panel>
+  // Add up incidents per country and keep the top 8.
   const counts = {}
   for (const p of points) counts[p.country] = (counts[p.country] || 0) + p.incidents
   const byCountry = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([country, incidents]) => ({ country, incidents }))
@@ -26,6 +32,7 @@ function ThreatMap({ refreshKey }) {
       </Panel>
       <div className="min-w-0 space-y-4">
         <Panel title="Top source countries">
+          {/* The chart gets 34 px per country, so bars keep their thickness however many there are. */}
           {byCountry.length === 0 ? <Empty>No attacks yet.</Empty> : (
             <ChartContainer config={CONFIG} className="aspect-auto w-full" style={{ height: byCountry.length * 34 + 8 }}>
               <BarChart data={byCountry} layout="vertical" margin={{ left: 4, right: 24 }} barCategoryGap={8}>

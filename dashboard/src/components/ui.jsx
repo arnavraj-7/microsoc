@@ -1,3 +1,4 @@
+// Small building blocks used all over the dashboard, on top of the generated shadcn parts in components/ui.
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardTitle } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
@@ -18,10 +19,12 @@ export function Panel({ title, right, children, className = '' }) {
   )
 }
 
+/** Small heading inside a panel. */
 export function SectionTitle({ children }) {
   return <h3 className="mb-2 text-xs font-semibold text-dim">{children}</h3>
 }
 
+/** Coloured severity label. The background is a 13% tint of the same colour. */
 export function SeverityBadge({ severity }) {
   const color = SEVERITY_COLOR[severity] || 'var(--color-dim)'
   return (
@@ -33,6 +36,7 @@ export function SeverityBadge({ severity }) {
   )
 }
 
+// Text colour per status. Covers the statuses of incidents and of actions.
 const STATUS_STYLE = {
   open: 'text-sev-medium',
   awaiting_approval: 'text-sev-high',
@@ -48,6 +52,7 @@ const STATUS_STYLE = {
   rolled_back: 'text-dim',
 }
 
+/** A status such as awaiting_approval, shown as readable text. */
 export function Status({ value }) {
   return (
     <span className={cn('text-xs font-medium whitespace-nowrap', STATUS_STYLE[value] || 'text-dim')}>
@@ -56,6 +61,7 @@ export function Status({ value }) {
   )
 }
 
+/** Message for a panel that has no data or is still loading. */
 export function Empty({ children }) {
   return <p className="py-8 text-center text-sm text-dim">{children}</p>
 }

@@ -1,8 +1,11 @@
+// Reports page (plugin): one PDF per incident, following the NIST SP 800-61 structure.
+// The rows come from GET /api/incidents. The PDF link is GET /api/reports/{id}.pdf (plugins/report_pdf.py).
 import { useEffect, useState } from 'react'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { api, ATTACK_LABEL, time } from '../api'
 import { Empty, Panel, SeverityBadge, Status } from '../components/ui'
 
+/** One row per incident with a PDF link. Reloads when App refreshes. */
 function Reports({ refreshKey }) {
   const [incidents, setIncidents] = useState(null)
   useEffect(() => {

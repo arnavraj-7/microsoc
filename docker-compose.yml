@@ -1,6 +1,7 @@
 # docker compose up --build   ->  dashboard http://localhost:8000, demo shop http://localhost:5000
 # Both containers share /app/data (SQLite: incidents + firewall) and /app/logs (access log).
 
+# Settings both services share (YAML anchor, merged in with <<: *common).
 x-common: &common
   build: .
   image: microsoc
@@ -8,22 +9,27 @@ x-common: &common
     - soc-data:/app/data
     - soc-logs:/app/logs
   environment:
+    # Inside the compose network the shop is called "demo"; used for health checks, block probes and attacks.
     MICROSOC_DEMO_APP_URL: http://demo:5000
 
 services:
+  # The shop: writes the access log and enforces the firewall tables.
   demo:
     <<: *common
     command: ["flask", "--app", "demo_app.app", "run", "--host", "0.0.0.0", "--port", "5000"]
     ports: ["5000:5000"]
 
+  # MicroSOC itself: API, detectors, agents and dashboard. Uses the image's default command.
   backend:
     <<: *common
+    # API keys are optional; without .env the playbook and the offline copilot are used.
     env_file:
       - path: .env
         required: false
     ports: ["8000:8000"]
     depends_on: [demo]
 
+# Named volumes: incidents and logs survive a container rebuild.
 volumes:
   soc-data:
   soc-logs:

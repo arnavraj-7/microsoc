@@ -1,3 +1,5 @@
+"""The rule engine: signatures and per-IP behaviour rules (microsoc/detection/rules.py)."""
+
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -10,6 +12,7 @@ T0 = datetime(2026, 11, 27, 10, 0, 0, tzinfo=timezone.utc)
 
 
 def ev(path="/", query="", body="", status=200, ip="203.0.113.7", t=T0, method="GET"):
+    """A request; t lets a test choose when it happens."""
     return Event(timestamp=t, src_ip=ip, method=method, path=path, query=query, body=body, status=status)
 
 
@@ -21,6 +24,7 @@ def ev(path="/", query="", body="", status=200, ip="203.0.113.7", t=T0, method="
     "q=x' --",
 ])
 def test_detects_sqli(query):
+    """Each classic SQL injection form is recognised."""
     types = {d.attack_type for d in RuleEngine().inspect(ev("/products", query))}
     assert AttackType.SQLI in types
 
@@ -32,11 +36,13 @@ def test_detects_sqli(query):
     "q=<svg/onload=alert(1)>",
 ])
 def test_detects_xss(query):
+    """Each classic XSS form is recognised."""
     types = {d.attack_type for d in RuleEngine().inspect(ev("/search", query))}
     assert AttackType.XSS in types
 
 
 def test_detects_path_traversal():
+    """Path traversal is reported as abnormal activity."""
     dets = RuleEngine().inspect(ev("/download", "file=../../../../etc/passwd"))
     assert any(d.attack_type is AttackType.ABNORMAL for d in dets)
 
@@ -47,10 +53,12 @@ def test_detects_path_traversal():
     "page=2&category=shoes",
 ])
 def test_benign_requests_are_clean(query):
+    """Ordinary searches raise nothing, an apostrophe in a name included."""
     assert RuleEngine().inspect(ev("/search", query)) == []
 
 
 def test_multiple_signatures_raise_confidence():
+    """Several matching signatures give more confidence than one."""
     engine = RuleEngine()
     single = engine.inspect(ev("/p", "id=1 UNION SELECT 1"))[0].confidence
     multi = engine.inspect(ev("/p", "id=1' UNION SELECT table_name FROM information_schema.tables--"))[0].confidence
@@ -58,6 +66,7 @@ def test_multiple_signatures_raise_confidence():
 
 
 def test_brute_force_after_threshold_and_cooldown():
+    """Fast failed logins raise one alert, not one per guess."""
     engine = RuleEngine()
     found = []
     for i in range(25):
@@ -68,6 +77,7 @@ def test_brute_force_after_threshold_and_cooldown():
 
 
 def test_failed_logins_spread_over_time_are_not_brute_force():
+    """The same failures spread over 24 minutes are not a brute force."""
     engine = RuleEngine()
     found = []
     for i in range(12):
@@ -76,6 +86,7 @@ def test_failed_logins_spread_over_time_are_not_brute_force():
 
 
 def test_scan_detection():
+    """Many different missing pages in a short time are a scan."""
     engine = RuleEngine()
     found = []
     for i in range(20):

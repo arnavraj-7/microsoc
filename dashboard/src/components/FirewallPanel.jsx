@@ -1,7 +1,12 @@
+// Overview panels: rules of the simulated firewall, and alerts sent by the agents.
+// `firewall` comes from GET /api/firewall, `alerts` from GET /api/alerts (both loaded by App).
+// Nothing here touches a real firewall. The demo shop enforces these rules.
 import { time } from '../api'
 import { Empty, Panel, SeverityBadge } from './ui'
 
+/** Blocked IPs and rate limits on top, the latest alerts below. */
 export default function FirewallPanel({ firewall, alerts }) {
+  // `firewall` is null until the first load finishes.
   const blocked = firewall?.blocked || []
   const limits = firewall?.rate_limits || []
   return (

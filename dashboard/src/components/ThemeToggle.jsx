@@ -1,3 +1,4 @@
+// Button used by App (sidebar on phones, page header on wide screens). The logic is in lib/theme.js.
 import { Moon, Sun } from 'lucide-react'
 import { setTheme, useTheme } from '@/lib/theme'
 
@@ -5,6 +6,7 @@ import { setTheme, useTheme } from '@/lib/theme'
 export default function ThemeToggle() {
   const theme = useTheme()
   const next = theme === 'dark' ? 'light' : 'dark'
+  // Show the icon of the mode you would switch to.
   const Icon = theme === 'dark' ? Sun : Moon
   return (
     <button onClick={() => setTheme(next)} aria-label={`Switch to ${next} mode`} title={`Switch to ${next} mode`}

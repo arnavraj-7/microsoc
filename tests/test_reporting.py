@@ -11,6 +11,7 @@ from microsoc.store import Store
 
 
 def incident(store, attack=AttackType.SQLI, rules=("SQLI-002",), path="/products"):
+    """Store one detection with a ready explanation and return its incident id."""
     ev = Event(datetime.now(timezone.utc), "203.0.113.66", "GET", path, query="id=1' UNION SELECT 1--")
     det = Detection(ev, attack, "hybrid", 0.97, list(rules), ["UNION SELECT"])
     det.explanation = {"summary": "Flagged as SQL injection → because it matches SQLI-002 ✓"}
@@ -18,6 +19,7 @@ def incident(store, attack=AttackType.SQLI, rules=("SQLI-002",), path="/products
 
 
 def test_incident_techniques_from_store():
+    """Techniques come from the attack type plus the rule that fired; an unknown incident has none."""
     store = Store(":memory:")
     inc = incident(store, AttackType.ABNORMAL, rules=("ABN-001",), path="/../../etc/passwd")
     assert [t["id"] for t in mitre.incident_techniques(store, inc)] == ["T1595", "T1083"]
@@ -25,6 +27,7 @@ def test_incident_techniques_from_store():
 
 
 def test_pdf_report_has_all_sections():
+    """A PDF is built even with characters its fonts lack; an unknown incident raises KeyError."""
     pytest.importorskip("fpdf")
     from microsoc.plugins import report_pdf
 

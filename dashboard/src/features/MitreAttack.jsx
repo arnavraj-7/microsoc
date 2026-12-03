@@ -1,3 +1,5 @@
+// MITRE ATT&CK (plugin): a public catalogue of attacker techniques. Adds badges to each incident, and a page.
+// Data: GET /api/mitre/incident/{id} and GET /api/mitre/matrix (plugins/mitre.py).
 import { useEffect, useState } from 'react'
 import { Empty, Panel, SectionTitle } from '../components/ui'
 
@@ -6,6 +8,7 @@ function MitreBadges({ incident }) {
   const [techs, setTechs] = useState([])
   useEffect(() => {
     fetch(`/api/mitre/incident/${incident.id}`).then((r) => r.json()).then(setTechs).catch(() => {})
+  // New detections can fire other rules, and so add techniques.
   }, [incident.id, incident.detection_count])
   if (!techs.length) return null
   return (
@@ -30,6 +33,7 @@ function MitreMatrix({ refreshKey }) {
     fetch('/api/mitre/matrix').then((r) => r.json()).then(setData).catch(() => {})
   }, [refreshKey])
   if (!data) return <Panel title="MITRE ATT&CK"><Empty>Loading…</Empty></Panel>
+  // The most frequent technique gets the strongest red. At least 1, to never divide by zero.
   const max = Math.max(1, ...data.columns.flatMap((c) => c.techniques.map((t) => t.count)))
   return (
     <Panel title="MITRE ATT&CK coverage" right={<span className="text-xs text-dim">{data.total_incidents} incidents mapped</span>}>
@@ -37,6 +41,7 @@ function MitreMatrix({ refreshKey }) {
         {data.columns.map((col) => (
           <div key={col.tactic} className="space-y-2">
             <SectionTitle>{col.tactic}</SectionTitle>
+            {/* Never seen: no colour. Seen: 10% to 40% red, depending on the count. */}
             {col.techniques.map((t) => (
               <a key={t.id} href={t.url} target="_blank" rel="noreferrer"
                 className="block rounded-md border border-edge p-2 text-xs hover:border-sev-low"
@@ -53,6 +58,7 @@ function MitreMatrix({ refreshKey }) {
   )
 }
 
+// Two features in one file, picked up by registry.jsx.
 export const features = [
   { id: 'mitre-badges', slot: 'incident', Component: MitreBadges },
   { id: 'mitre', tab: 'ATT&CK', order: 30, Component: MitreMatrix },

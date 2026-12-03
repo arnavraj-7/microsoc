@@ -14,6 +14,7 @@ INCIDENT = {"id": 1, "src_ip": "203.0.113.7", "attack_type": "sqli", "severity":
 
 @pytest.fixture(autouse=True)
 def clean(monkeypatch):
+    """No keys and an empty plan cache, so each test starts from the same point."""
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.delenv("MICROSOC_GCP_PROJECT", raising=False)
     planner._plan_cache.clear()
@@ -22,6 +23,7 @@ def clean(monkeypatch):
 
 
 def test_gemini_is_tried_before_groq(monkeypatch):
+    """Order of models: none without keys, then Groq, and Gemini first when both are set."""
     assert llm.model_names() == [] and "playbook only" in llm.describe()
     monkeypatch.setenv("GROQ_API_KEY", "x")
     assert {p for p, _ in llm.model_names()} == {"groq"}
@@ -30,6 +32,7 @@ def test_gemini_is_tried_before_groq(monkeypatch):
 
 
 class FakeModel:
+    """Stands in for a real model: the first one fails, the fallback returns a plan."""
     def __init__(self, name):
         self.name = name
 
@@ -45,6 +48,7 @@ class FakeModel:
 
 
 def test_planner_falls_back_and_still_validates(monkeypatch):
+    """The second model is used, and its block on a foreign IP is dropped (alert added, right IP kept)."""
     monkeypatch.setenv("MICROSOC_GCP_PROJECT", "p")
     monkeypatch.setattr(llm, "make_model", lambda provider, name: FakeModel(name))
     plan, who = asyncio.run(planner.make_plan(INCIDENT, []))
@@ -54,6 +58,7 @@ def test_planner_falls_back_and_still_validates(monkeypatch):
 
 
 def test_playbook_when_no_model_can_be_built(monkeypatch):
+    """If no model can be created, the fixed playbook plans the response."""
     monkeypatch.setenv("MICROSOC_GCP_PROJECT", "p")
 
     def broken(provider, name):
@@ -63,4 +68,5 @@ def test_playbook_when_no_model_can_be_built(monkeypatch):
 
 
 def test_text_handles_gemini_blocks():
+    """Plain text and Gemini's list of blocks both become one string."""
     assert _text("a") == "a" and _text([{"type": "text", "text": "a"}, "b"]) == "ab"

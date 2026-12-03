@@ -1,11 +1,16 @@
+{#- Page frame shared by every shop page: head, styles, top bar with search and login.
+    Pages extend it and fill the blocks "title" and "main". Comments here are Jinja comments, so
+    visitors never receive them. -#}
 <!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+{#- Tab icon as inline SVG: no extra request, so no extra line in the access log. #}
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23c2155a'/%3E%3Cpath d='M9 23V9l14 14V9' fill='none' stroke='%23fff' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <title>{% block title %}NeoMart{% endblock %}</title>
 <style>
+{#- Colors used everywhere below #}
 :root { --ink: #1b1440; --soft: #5c5678; --line: #e2dfee; --pink: #c2155a; --bg: #f7f6fb; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; }
@@ -31,6 +36,7 @@ h1 { font-size: clamp(28px, 4vw, 40px); line-height: 1.1; letter-spacing: -.03em
 .pic { display: grid; place-items: center; aspect-ratio: 1; border-radius: 18px; padding: 14%; }
 .item .pic svg, .one .pic svg { width: 100%; height: 100%; transition: transform .2s; }
 .item:hover .pic svg { transform: scale(1.06); }
+{#- Tile color per product id #}
 .p1 { background: #d81b60; } .p2 { background: #24308f; } .p3 { background: #f5b82e; } .p4 { background: #12857a; } .p5 { background: #ef6c3a; }
 .name { display: block; font-weight: 600; margin-top: 12px; }
 .price { color: var(--soft); }
@@ -40,6 +46,7 @@ h1 { font-size: clamp(28px, 4vw, 40px); line-height: 1.1; letter-spacing: -.03em
 .card label { display: block; font-weight: 600; margin: 16px 0 6px; }
 .card button { width: 100%; justify-content: center; margin-top: 24px; }
 .error { margin: 16px 0 0; padding: 10px 14px; border-radius: 10px; background: #fde8ee; color: #9c0d43; }
+{#- No animation for visitors who turned it off in their system #}
 @media (prefers-reduced-motion: reduce) { .item .pic svg { transition: none; } }
 </style>
 </head>
@@ -47,6 +54,7 @@ h1 { font-size: clamp(28px, 4vw, 40px); line-height: 1.1; letter-spacing: -.03em
 <header class="bar"><div class="wrap">
   <a class="logo" href="/">NeoMart</a>
   <form class="search" action="/search" role="search">
+    {#- Jinja escapes q, so a script typed into the search box is shown as text, not run #}
     <input name="q" value="{{ q or '' }}" placeholder="Search products" aria-label="Search products">
     <button aria-label="Search"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg></button>
   </form>

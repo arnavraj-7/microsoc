@@ -1,9 +1,14 @@
+// Overview panel: actions the agents may not run without a human. That is every IP block,
+// and for uncertain incidents also rate limits.
+// `pending` comes from App (GET /api/actions?status=awaiting_approval).
 import { Badge } from '@/components/ui/badge'
 import ActionButtons from './ActionButtons'
 import { Empty, Panel } from './ui'
 
+// MCP tool names and how they are shown. Other tools show their own name.
 const TOOL_LABEL = { block_ip: 'Block IP', rate_limit: 'Rate limit' }
 
+/** Pending actions with the agent's reasoning. Clicking one opens its incident. */
 export default function ApprovalQueue({ pending, analyst, onDone, onSelect }) {
   return (
     <Panel

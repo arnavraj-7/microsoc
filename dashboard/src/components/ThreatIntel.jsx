@@ -1,11 +1,16 @@
+// Threat intel page: attack graph, campaigns, and what the detectors learned from analysts.
+// Data: GET /api/correlation (microsoc/correlation.py) and GET /api/adaptive (microsoc/adaptive.py).
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { api, ATTACK_LABEL } from '../api'
 import { TYPE_COLOR } from './attackColors'
 import { Empty, Panel } from './ui'
 
+// Loaded on demand, because the graph library is big.
 const AttackGraph = lazy(() => import('./AttackGraph'))
+// Campaign kinds of the correlator and the names shown to people.
 const KIND_LABEL = { distributed: 'Distributed attack', multi_vector: 'Multi-vector attacker', subnet: 'Same-subnet attackers' }
 
+/** Rule weights from analyst verdicts. TP / FP = confirmed / wrong incidents the rule fired in. */
 function AdaptivePanel({ data }) {
   if (!data) return <Empty>Loading…</Empty>
   return (
@@ -19,6 +24,7 @@ function AdaptivePanel({ data }) {
         <table className="w-full">
           <thead className="text-dim text-left"><tr><th className="py-1">Rule</th><th>TP</th><th>FP</th><th>Weight</th></tr></thead>
           <tbody>
+            {/* Below 75% the bar turns orange. The risk assessor uses the same limit for unreliable rules. */}
             {data.rules.map((r) => (
               <tr key={r.rule_id} className="border-t border-edge/40">
                 <td className="py-1 font-mono">{r.rule_id}</td><td>{r.tp}</td><td>{r.fp}</td>
@@ -42,9 +48,11 @@ function AdaptivePanel({ data }) {
   )
 }
 
+/** The page. App passes `refreshKey` and `openIncident`. */
 export default function ThreatIntel({ refreshKey, openIncident }) {
   const [graph, setGraph] = useState(null)
   const [adaptive, setAdaptive] = useState(null)
+  // Campaign under the mouse. Its IPs are highlighted in the graph.
   const [focus, setFocus] = useState(null)
 
   useEffect(() => {
@@ -61,6 +69,7 @@ export default function ThreatIntel({ refreshKey, openIncident }) {
           <Suspense fallback={<Empty>Loading…</Empty>}><AttackGraph graph={graph} highlight={focus?.ips} /></Suspense>
         ) : <Empty>Loading…</Empty>}
         <div className="flex flex-wrap gap-3 mt-2 text-xs text-dim">
+          {/* Legend: line colour per attack type. */}
           {Object.entries(TYPE_COLOR).map(([k, c]) => (
             <span key={k} className="flex items-center gap-1"><span className="size-2 rounded-full" style={{ background: c }} />{ATTACK_LABEL[k]}</span>
           ))}
@@ -77,6 +86,7 @@ export default function ThreatIntel({ refreshKey, openIncident }) {
                   <div className="text-sm">{c.description}</div>
                   <div className="text-xs text-dim mt-1">
                     {c.attack_types.map((t) => ATTACK_LABEL[t] || t).join(', ')}, incidents{' '}
+                    {/* Jump to an incident of this campaign on the overview. */}
                     {c.incident_ids.map((id) => (
                       <button key={id} onClick={() => openIncident(id)} className="underline hover:text-ink mr-1">#{id}</button>
                     ))}

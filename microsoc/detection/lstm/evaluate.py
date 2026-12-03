@@ -14,6 +14,9 @@ A second table measures obfuscated attacks (inline comments, mixed case, encodin
 which is where the model is supposed to beat the regexes.
 
 Writes ``models/metrics.json`` and ``docs/evaluation.md``.
+
+Run by hand after training; the live system does not use it. Read the CSIC scores with one limit in
+mind: many test requests also occur in training (see ``csic.load_split``).
 """
 
 from __future__ import annotations
@@ -32,6 +35,7 @@ from microsoc.detection.rules import RuleEngine
 from microsoc.events import Event
 
 
+# The rules and the fusion expect an Event, so dataset texts are wrapped in one.
 class PayloadEvent(Event):
     """An Event whose payload is given directly (dataset payloads are already decoded)."""
 
@@ -45,6 +49,11 @@ class PayloadEvent(Event):
 
 
 def binary_metrics(truth: list[bool], pred: list[bool]) -> dict:
+    """Scores for attack (True) vs normal (False).
+
+    False-positive rate = share of normal requests wrongly flagged. Accuracy alone would mislead: most
+    test requests are normal, so a detector that flags nothing would already score above 80%.
+    """
     tp = sum(t and p for t, p in zip(truth, pred))
     fp = sum(p and not t for t, p in zip(truth, pred))
     fn = sum(t and not p for t, p in zip(truth, pred))
@@ -62,20 +71,28 @@ def binary_metrics(truth: list[bool], pred: list[bool]) -> dict:
 
 
 def _ip(i: int) -> str:
+    """A different IP for every request, so the per-IP behaviour rules never trigger."""
     return f"10.{(i >> 16) & 255}.{(i >> 8) & 255}.{i & 255}"
 
 
 def run_rules(payloads: list[str]) -> list[bool]:
+    """True for each payload the rules flag on their own."""
     rules = RuleEngine()
     return [any(d.confidence >= 0.5 for d in rules.inspect(PayloadEvent(p, _ip(i)))) for i, p in enumerate(payloads)]
 
 
 def run_model_and_hybrid(payloads: list[str], model_path: str) -> tuple[list, list[bool], list[bool]]:
+    """Returns (predictions, flags of the model alone, flags of the hybrid).
+
+    Uses the live ``HybridDetector.fuse``, so the numbers describe the code that really runs. The session
+    model takes no part, because it needs several requests of one IP over time.
+    """
     det = HybridDetector(rules=RuleEngine(), model_path=model_path)
     if det.classifier is None:
         raise SystemExit(f"no model at {model_path}; train it first")
     preds = []
     for i in range(0, len(payloads), 512):
+        # in batches of 512, faster than one by one
         preds += det.classifier.predict(payloads[i:i + 512])
     model_flags = [p.label != "normal" for p in preds]
     hybrid_flags = []
@@ -86,6 +103,11 @@ def run_model_and_hybrid(payloads: list[str], model_path: str) -> tuple[list, li
 
 
 def tfidf_baseline(train_rows, test_payloads: list[list[str]]):
+    """Classic machine learning for comparison: does the neural network earn its place?
+
+    TF-IDF counts pieces of 1-3 characters and gives rare pieces more weight. Logistic regression then
+    learns one weight per piece.
+    """
     from sklearn.feature_extraction.text import TfidfVectorizer
     from sklearn.linear_model import LogisticRegression
     from sklearn.pipeline import make_pipeline
@@ -99,7 +121,11 @@ def tfidf_baseline(train_rows, test_payloads: list[list[str]]):
 
 
 def obfuscated_attacks(n: int = 2000, seed: int = 99) -> list[str]:
-    """Attack payloads with evasion applied (different seed from training)."""
+    """Attack payloads with evasion applied (different seed from training).
+
+    They use the same templates as the training data (``synth.SQLI`` and ``synth.XSS``), so this tests
+    resistance to disguise, not attacks of a completely new kind.
+    """
     rng = random.Random(seed)
     out = []
     while len(out) < n:
@@ -112,12 +138,14 @@ def obfuscated_attacks(n: int = 2000, seed: int = 99) -> list[str]:
 
 
 def timed(fn, *args):
+    """Call ``fn`` and return (result, seconds)."""
     start = time.perf_counter()
     result = fn(*args)
     return result, (time.perf_counter() - start)
 
 
 def pct(x: float) -> str:
+    """0.961 -> "96.1%"."""
     return f"{100 * x:.1f}%"
 
 
@@ -152,6 +180,7 @@ def session_section(path: Path) -> list[str]:
 
 
 def main():
+    """Run all detectors on the same test data and write the JSON and markdown results."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--csic-dir", default="data/raw/csic2010")
     ap.add_argument("--model", default="models/payload_lstm.pt")
@@ -159,6 +188,7 @@ def main():
     ap.add_argument("--markdown", default="docs/evaluation.md")
     args = ap.parse_args()
 
+    # train_rows are only for the TF-IDF baseline; the BiLSTM is already trained. The test set is CSIC only.
     train_rows, _ = load_data("csic+synth", args.csic_dir, 20000)
     _, csic_test = load_data("csic", args.csic_dir, 0)
     payloads = [p for p, _ in csic_test]

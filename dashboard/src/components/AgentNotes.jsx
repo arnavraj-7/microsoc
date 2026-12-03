@@ -1,7 +1,10 @@
+// Two parts of the incident panel (IncidentDetail): the agents' conversation and the analyst's verdict.
+// The notes come from the incident's audit trail (the `timeline` prop, GET /api/incidents/{id}).
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { api, time } from '../api'
 
+/** Name and colour per agent. Keys are actor names in the audit trail. Also colours the incident timeline. */
 export const AGENT_STYLE = {
   investigator: { label: 'Investigator', color: 'var(--sev-low)' },
   risk_assessor: { label: 'Risk assessor', color: 'var(--sev-medium)' },
@@ -14,6 +17,7 @@ export const AGENT_STYLE = {
 
 /** The agent team's conversation for one incident, taken from the audit trail. */
 export function AgentNotes({ timeline }) {
+  // Only entries written by an agent that carry a plain-English note.
   const notes = timeline.filter((t) => t.details?.note && AGENT_STYLE[t.actor])
   if (!notes.length) return <p className="text-xs text-dim">Agents are working…</p>
   return (
@@ -38,9 +42,11 @@ export function AgentNotes({ timeline }) {
 export function FeedbackButtons({ incident, analyst, onDone }) {
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState(null)
+  // Already judged and rolled back: no buttons.
   if (incident.status === 'false_positive') {
     return <p className="text-xs text-dim">Marked as a false positive. Containment rolled back.</p>
   }
+  // POST /api/incidents/{id}/feedback. The answer lists the new rule weights and what was undone.
   const send = async (verdict) => {
     const note = verdict === 'false_positive' ? window.prompt('Why is this a false positive? (optional)') ?? '' : ''
     setBusy(true)

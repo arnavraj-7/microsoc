@@ -1,9 +1,12 @@
+// SOC Copilot page: a chat that answers questions about MicroSOC's own data.
+// Each question goes to POST /api/copilot (microsoc/copilot.py), which only has read-only tools.
 import { useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { api } from '../api'
 import { Panel } from './ui'
 
+// Shown as buttons while the chat is empty.
 const EXAMPLES = [
   'Show brute-force attempts in the last hour',
   'Which IPs attacked us the most today?',
@@ -12,24 +15,29 @@ const EXAMPLES = [
   'Which rules have false positives?',
 ]
 
+/** Chat window. Messages live only in this component, so they are gone after leaving the page. */
 export default function Copilot() {
   const [messages, setMessages] = useState([])
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
+  // Empty element after the last message, used to scroll down.
   const end = useRef(null)
 
+  // Add the question, wait for the answer, then add the answer (or the error).
   const ask = async (question) => {
     if (!question.trim() || busy) return
     setMessages((m) => [...m, { role: 'you', text: question }])
     setText('')
     setBusy(true)
     try {
+      // r.mode says who answered (an LLM, or the offline parser). r.tools_used lists the lookups it made.
       const r = await api.ask(question)
       setMessages((m) => [...m, { role: 'copilot', text: r.answer, mode: r.mode, tools: r.tools_used }])
     } catch (e) {
       setMessages((m) => [...m, { role: 'copilot', text: `Error: ${e.message}` }])
     } finally {
       setBusy(false)
+      // Wait until the new message is drawn, then scroll to it.
       setTimeout(() => end.current?.scrollIntoView({ behavior: 'smooth' }), 50)
     }
   }

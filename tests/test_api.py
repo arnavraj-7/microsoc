@@ -1,3 +1,5 @@
+"""The whole backend through its HTTP API: ingest, detect, approve, block (microsoc/api)."""
+
 import json
 import time
 from datetime import datetime, timezone
@@ -10,6 +12,7 @@ from microsoc.agent import verify as verify_mod
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
+    """The real app on temporary files. Modules are reloaded because they read the environment at import."""
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.delenv("MICROSOC_GCP_PROJECT", raising=False)
     monkeypatch.setenv("MICROSOC_DB", str(tmp_path / "soc.db"))
@@ -31,11 +34,13 @@ def client(tmp_path, monkeypatch):
 
 
 def line(query, ip="203.0.113.7", path="/products", status=200, method="GET", body=""):
+    """One JSON access-log line, as the demo app writes it."""
     return json.dumps({"timestamp": datetime.now(timezone.utc).isoformat(), "src_ip": ip, "method": method,
                        "path": path, "query": query, "body": body, "status": status})
 
 
 def wait_for(fn, timeout=5.0):
+    """Poll until fn() returns something: the agents run in the background."""
     end = time.time() + timeout
     while time.time() < end:
         value = fn()
@@ -46,6 +51,7 @@ def wait_for(fn, timeout=5.0):
 
 
 def test_ingest_detect_approve_block_flow(client):
+    """Full story: attack lines in, approval requested, approved, IP blocked, report available."""
     attacks = [line("id=1' UNION SELECT username,password FROM users--") for _ in range(4)]
     assert client.post("/api/ingest", json={"lines": [line("id=2")] + attacks}).json() == {"ingested": 5}
 
@@ -72,6 +78,7 @@ def test_ingest_detect_approve_block_flow(client):
 
 
 def test_blocked_traffic_does_not_open_new_incidents(client):
+    """Traffic the firewall already refused is counted as blocked and opens no new incident."""
     client.post("/api/ingest", json={"lines": [line("id=1' or '1'='1")]})
     store = client.app.state.store
     store.block_ip("203.0.113.7", "test", 10)

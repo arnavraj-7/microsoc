@@ -1,3 +1,5 @@
+"""Plugin loading and live updates (microsoc/plugin_api.py)."""
+
 import asyncio
 import sys
 
@@ -9,6 +11,7 @@ from microsoc.events import Event
 
 
 def test_discover_loads_modules_and_skips_broken_ones(tmp_path, monkeypatch):
+    """A good plugin is loaded and gets updates; broken and private modules are skipped."""
     pkg = tmp_path / "fakeplugins"
     pkg.mkdir()
     (pkg / "__init__.py").write_text("")
@@ -33,6 +36,7 @@ def test_discover_loads_modules_and_skips_broken_ones(tmp_path, monkeypatch):
 
 
 def test_plugins_can_add_signatures():
+    """A plugin can add its own detection rule, as the honeypot does."""
     from datetime import datetime, timezone
 
     rules = RuleEngine()

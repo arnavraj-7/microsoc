@@ -14,11 +14,13 @@ from microsoc.store import Store
 
 
 def record(store, ip, attack=AttackType.SQLI, path="/login", rules=("SQLI-001",), conf=0.9, payload="x' or 1=1"):
+    """Store one detection and return the id of its incident."""
     ev = Event(datetime.now(timezone.utc), ip, "GET", path, query=f"q={payload}", status=200)
     return store.record_detection(Detection(ev, attack, "rule", conf, list(rules), ["e"]))[0]
 
 
 def test_distributed_multivector_and_subnet_campaigns():
+    """All three campaign patterns are found, with the right target, subnet and IP."""
     store = Store(":memory:")
     ids = [record(store, f"203.0.113.{i}") for i in (10, 11, 12)]  # 3 IPs, same /24, same endpoint
     record(store, "198.51.100.5", AttackType.XSS, path="/search")
@@ -31,6 +33,7 @@ def test_distributed_multivector_and_subnet_campaigns():
 
 
 def test_campaign_raises_risk():
+    """The same incident scores higher as part of a campaign, and the breakdown says why."""
     store = Store(":memory:")
     ids = [record(store, f"203.0.113.{i}") for i in (10, 11, 12)]
     inc = store.incident(ids[0])
@@ -40,15 +43,18 @@ def test_campaign_raises_risk():
 
 
 def test_false_positive_feedback_downweights_rule(tmp_path):
+    """A false positive lowers the rule's weight, adds a training sample and, twice, sends the IP to review."""
     store = Store(tmp_path / "soc.db")
     learner = AdaptiveLearner(store)
     inc = record(store, "192.0.2.1", rules=("XSS-005",), attack=AttackType.XSS, payload="alert(1)")
+    # Weight after one false positive: (0 + 4) / (0 + 1 + 4) = 0.8.
     out = learner.record(inc, "false_positive", "tester", "marketing page with alert() in copy")
     assert out["rules"]["XSS-005"] == 0.8 and out["training_samples_added"] == 1
     assert (tmp_path / "feedback" / "payloads.jsonl").read_text().count('"label": "normal"') == 1
 
     ev = Event(datetime.now(timezone.utc), "192.0.2.1", "GET", "/", query="q=alert(1)")
     det = Detection(ev, AttackType.XSS, "rule", 0.7, ["XSS-005"], [])
+    # Live confidence is scaled: 0.7 * 0.8 = 0.56.
     learner.adjust([det])
     assert abs(det.confidence - 0.56) < 1e-9 and "Adaptive" in det.evidence[-1]
 
@@ -60,6 +66,7 @@ def test_false_positive_feedback_downweights_rule(tmp_path):
 
 
 def test_true_positive_keeps_weight_high(tmp_path):
+    """A confirmed attack keeps its rule at full weight."""
     store = Store(tmp_path / "soc.db")
     learner = AdaptiveLearner(store)
     inc = record(store, "192.0.2.2")
@@ -67,6 +74,7 @@ def test_true_positive_keeps_weight_high(tmp_path):
 
 
 def test_copilot_offline_answers():
+    """Without an LLM the copilot still answers from stored data."""
     store = Store(":memory:")
     record(store, "203.0.113.9", AttackType.BRUTE_FORCE, rules=("BF-001",))
     record(store, "203.0.113.9", AttackType.BRUTE_FORCE, rules=("BF-001",))
@@ -82,6 +90,7 @@ def test_copilot_offline_answers():
 
 
 def test_tool_client_retries_then_opens_circuit():
+    """A broken tool is retried, and after three failed calls it is skipped (circuit open)."""
     store = Store(":memory:")
     client = ToolClient(store)
     calls = {"n": 0}
@@ -101,6 +110,7 @@ def test_tool_client_retries_then_opens_circuit():
 
 
 def test_hidden_passwords_are_not_stored_or_used_for_retraining(tmp_path):
+    """A hidden password is neither stored nor used as a training sample."""
     store = Store(str(tmp_path / "soc.db"))
     ev = Event(datetime.now(timezone.utc), "203.0.113.9", "POST", "/login", body="username=a&password=hunter22", status=401)
     inc = store.record_detection(Detection(ev, AttackType.SQLI, "rule", 0.9, ["SQLI-001"], ["e"]))[0]

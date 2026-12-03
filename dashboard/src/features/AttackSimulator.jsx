@@ -1,16 +1,21 @@
+// Simulator page (plugin): start ready-made attacks against the demo shop with one click.
+// Backend: GET /api/simulate lists scenarios, POST /api/simulate/{name} starts one (plugins/simulator.py).
 import { Bug, Code, Database, KeyRound, Network, ScanLine, ShoppingBag, Timer } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Panel } from '../components/ui'
 
+// Icon per scenario name. A scenario that is not listed gets the bug icon.
 const ICON = {
   normal: ShoppingBag, sqli: Database, xss: Code, brute_force: KeyRound, low_and_slow: Timer, scan: ScanLine, distributed: Network,
 }
 
+/** One card per scenario, and a short log of what was started. */
 function AttackSimulator() {
   const [scenarios, setScenarios] = useState([])
   const [log, setLog] = useState([])
 
+  // Reload every 2 s, so a button becomes active again when its scenario ends.
   const load = () => fetch('/api/simulate').then((r) => r.json()).then(setScenarios).catch(() => {})
   useEffect(() => {
     load()
@@ -18,6 +23,7 @@ function AttackSimulator() {
     return () => clearInterval(t)
   }, [])
 
+  // Start a scenario. The backend answers 409 if it is already running. Keep the last 20 log lines.
   const launch = async (name) => {
     const r = await fetch(`/api/simulate/${name}`, { method: 'POST' })
     const body = await r.json()

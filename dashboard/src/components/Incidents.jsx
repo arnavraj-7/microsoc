@@ -1,7 +1,10 @@
-﻿import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+﻿/* Overview panel: the latest 100 incidents, newest first (GET /api/incidents, loaded by App).
+   One incident groups detections of one IP and one attack type (see record_detection in microsoc/store.py). */
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ATTACK_LABEL, time } from '../api'
 import { Empty, Panel, SeverityBadge, Status } from './ui'
 
+/** Click a row to open it in IncidentDetail. `selected` marks the open one. */
 export default function Incidents({ incidents, selected, onSelect }) {
   return (
     <Panel title="Incidents">
@@ -25,6 +28,7 @@ export default function Incidents({ incidents, selected, onSelect }) {
                 <TableRow key={inc.id} onClick={() => onSelect(inc.id)} data-state={selected === inc.id ? 'selected' : undefined}
                   className="cursor-pointer">
                   <TableCell>
+                    {/* A real button as well, so the incident can be opened with the keyboard. */}
                     <button onClick={() => onSelect(inc.id)} aria-label={`Open incident ${inc.id}`} className="text-dim tabular-nums underline-offset-2 hover:underline">
                       {inc.id}
                     </button>

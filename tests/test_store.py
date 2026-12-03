@@ -1,3 +1,5 @@
+"""The SQLite store: incident grouping, actions, audit trail, firewall, totals (microsoc/store.py)."""
+
 from datetime import datetime, timezone
 
 import pytest
@@ -9,15 +11,18 @@ from microsoc.store import Store
 
 @pytest.fixture
 def store():
+    """A fresh in-memory database for each test."""
     return Store(":memory:")
 
 
 def det(ip="203.0.113.7", attack=AttackType.SQLI, conf=0.9):
+    """One detection with adjustable IP, type and confidence."""
     ev = Event(datetime.now(timezone.utc), ip, "GET", "/p", "id=1' or 1=1--", status=200)
     return Detection(ev, attack, "rule", conf, ["SQLI-001"], ["SQLI-001: Tautology"])
 
 
 def test_detections_group_into_one_incident(store):
+    """Repeats from one IP and type join one incident, which keeps the highest confidence."""
     first, new1 = store.record_detection(det(conf=0.7))
     second, new2 = store.record_detection(det(conf=0.95))
     assert first == second and new1 and not new2
@@ -27,6 +32,7 @@ def test_detections_group_into_one_incident(store):
 
 
 def test_different_ip_or_type_opens_new_incident(store):
+    """Another IP or another attack type gets its own incident."""
     a, _ = store.record_detection(det())
     b, _ = store.record_detection(det(ip="198.51.100.1"))
     c, _ = store.record_detection(det(attack=AttackType.XSS))
@@ -34,6 +40,7 @@ def test_different_ip_or_type_opens_new_incident(store):
 
 
 def test_closed_incident_is_not_reused(store):
+    """A new attack after an incident was closed opens a new one."""
     a, _ = store.record_detection(det())
     store.update_incident(a, status="mitigated")
     b, new = store.record_detection(det())
@@ -41,6 +48,7 @@ def test_closed_incident_is_not_reused(store):
 
 
 def test_actions_and_audit_trail(store):
+    """Action status, result and the audit trail survive the round trip through the database."""
     inc, _ = store.record_detection(det())
     aid = store.add_action(inc, "block_ip", {"ip": "203.0.113.7"}, "repeated SQLi", requires_approval=True)
     assert store.action(aid)["status"] == "awaiting_approval"
@@ -52,6 +60,7 @@ def test_actions_and_audit_trail(store):
 
 
 def test_firewall_block_and_expiry(store):
+    """A block ends when its time is over; rate limits are stored."""
     store.block_ip("1.2.3.4", "test", minutes=30)
     assert store.is_blocked("1.2.3.4")
     store._exec("UPDATE blocked_ips SET expires_at='2000-01-01T00:00:00+00:00'")
@@ -61,6 +70,7 @@ def test_firewall_block_and_expiry(store):
 
 
 def test_stats(store):
+    """The totals match what was stored."""
     store.record_detection(det())
     s = store.stats()
     assert s["detections"] == 1 and s["open_incidents"] == 1 and s["by_attack_type"] == {"sqli": 1}

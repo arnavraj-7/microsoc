@@ -5,6 +5,9 @@ so analysts (and the PDF report) can talk about incidents in a standard vocabula
 
     GET /api/mitre/incident/{id}   techniques for one incident
     GET /api/mitre/matrix          how often each technique was seen, grouped by tactic
+
+The mapping is a fixed table, not a model. ``dashboard/src/features/MitreAttack.jsx`` shows it, and
+``report_pdf.py`` uses ``incident_techniques`` too.
 """
 
 from __future__ import annotations
@@ -17,6 +20,7 @@ from microsoc import plugin_api
 
 router = APIRouter(tags=["mitre"])
 
+# Technique id -> (name, tactic), from attack.mitre.org. The ones MicroSOC maps to.
 TECHNIQUES = {
     "T1190": ("Exploit Public-Facing Application", "Initial Access"),
     "T1059.007": ("Command and Scripting Interpreter: JavaScript", "Execution"),
@@ -33,6 +37,7 @@ TECHNIQUES = {
 # Order of tactics in the kill chain, used to sort the matrix.
 TACTICS = ["Reconnaissance", "Initial Access", "Execution", "Credential Access", "Discovery", "Collection", "Impact"]
 
+# Techniques every incident of this attack type gets.
 BY_ATTACK_TYPE = {
     "sqli": ["T1190", "T1213"],
     "xss": ["T1190", "T1059.007"],
@@ -40,6 +45,7 @@ BY_ATTACK_TYPE = {
     "abnormal": ["T1595"],
 }
 
+# Extra techniques when a specific rule fired.
 BY_RULE = {
     "SQLI-005": ["T1213"],           # schema enumeration
     "ABN-001": ["T1083"],            # path traversal
@@ -52,6 +58,7 @@ BY_RULE = {
 
 
 def techniques_for(attack_type: str, rule_ids: list[str]) -> list[str]:
+    """Technique ids for an attack type plus the rules that fired."""
     ids = list(BY_ATTACK_TYPE.get(attack_type, []))
     for rule in rule_ids:
         ids += BY_RULE.get(rule, [])
@@ -59,19 +66,23 @@ def techniques_for(attack_type: str, rule_ids: list[str]) -> list[str]:
 
 
 def describe(technique_id: str) -> dict:
+    """Name, tactic and link of one technique (T1110.001 lives at .../T1110/001/)."""
     name, tactic = TECHNIQUES[technique_id]
     url = "https://attack.mitre.org/techniques/" + technique_id.replace(".", "/") + "/"
     return {"id": technique_id, "name": name, "tactic": tactic, "url": url}
 
 
 def incident_techniques(store, incident_id: int) -> list[dict]:
+    """Techniques of one incident, from its type and every rule seen in its detections."""
     inc = store.incident(incident_id)
     if inc is None:
         return []
+    # Sorted, so the same incident always lists its techniques in the same order.
     rules = {r for d in store.detections(incident_id, limit=200) for r in (d["rule_ids"] or [])}
     return [describe(t) for t in techniques_for(inc["attack_type"], sorted(rules))]
 
 
+# Technique badges on one incident.
 @router.get("/mitre/incident/{incident_id}")
 def for_incident(incident_id: int, request: Request):
     store = plugin_api.store(request)
@@ -80,6 +91,7 @@ def for_incident(incident_id: int, request: Request):
     return incident_techniques(store, incident_id)
 
 
+# Matrix tab: each technique counts once per incident (newest 1000), techniques never seen show 0.
 @router.get("/mitre/matrix")
 def matrix(request: Request):
     store = plugin_api.store(request)

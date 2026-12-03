@@ -1,6 +1,8 @@
+// Row of number tiles on the overview. All values come from GET /api/stats (loaded by App).
 import { Activity, Ban, Hourglass, Radar, ShieldCheck, Siren } from 'lucide-react'
 import { Card } from '@/components/ui/card'
 
+/** One tile: icon, label, big number, and an optional line below. */
 function Tile({ icon: Icon, label, value, accent = 'var(--color-primary)', sub }) {
   return (
     <Card className="gap-1 px-4 py-4 shadow-xs">
@@ -13,6 +15,7 @@ function Tile({ icon: Icon, label, value, accent = 'var(--color-primary)', sub }
   )
 }
 
+/** The six tiles. Numbers show '-' until the first load finishes. */
 export default function StatTiles({ stats }) {
   const s = stats || {}
   return (

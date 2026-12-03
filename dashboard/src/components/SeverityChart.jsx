@@ -1,8 +1,10 @@
+// Overview chart. The counts are stats.by_severity from GET /api/stats (loaded by App).
 import { Cell, Label, Pie, PieChart } from 'recharts'
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from '@/components/ui/chart'
 import { SEVERITY_COLOR } from '../api'
 import { Empty, Panel } from './ui'
 
+// Always this order, most serious first.
 const LEVELS = ['critical', 'high', 'medium', 'low']
 const CONFIG = Object.fromEntries(LEVELS.map((k) => [k, { label: k[0].toUpperCase() + k.slice(1), color: SEVERITY_COLOR[k] }]))
 
@@ -10,6 +12,7 @@ const CONFIG = Object.fromEntries(LEVELS.map((k) => [k, { label: k[0].toUpperCas
 export default function SeverityChart({ stats }) {
   const counts = stats?.by_severity || {}
   const data = LEVELS.map((k) => ({ key: k, name: CONFIG[k].label, value: counts[k] || 0 }))
+  // Draw only levels that occur. The legend on the right still lists all four.
   const shown = data.filter((d) => d.value > 0)
   const total = data.reduce((sum, d) => sum + d.value, 0)
   return (

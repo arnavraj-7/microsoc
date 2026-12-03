@@ -5,6 +5,10 @@
 Trains on simulated sessions and tests on sessions from a different seed. Also runs the
 behaviour rules on the same test sessions, to show what the model adds (early and
 low-and-slow detection). Saves ``models/session_lstm.pt`` and ``models/session_metrics.json``.
+
+Run by hand, never by the live system. ``detector.py`` loads the weights and ``lstm/evaluate.py`` copies
+the metrics into ``docs/evaluation.md``. Training and test sessions come from the same simulator, so
+the scores show what the model can separate, not accuracy on real traffic.
 """
 
 from __future__ import annotations
@@ -23,22 +27,26 @@ from microsoc.detection.sequence import SESSION_LABELS, simulate
 from microsoc.detection.sequence.features import featurize
 from microsoc.detection.sequence.model import SessionLSTM
 
+# The behaviour rule that corresponds to each session class
 RULE_FOR = {"brute_force": "BF-001", "scan": "ABN-SCAN", "flood": "ABN-FLOOD"}
 
 
 def tensors(samples) -> TensorDataset:
+    """Sessions to number arrays: x = feature matrices, y = class numbers."""
     x = torch.tensor([featurize(events) for events, _ in samples], dtype=torch.float32)
     y = torch.tensor([SESSION_LABELS.index(label) for _, label in samples], dtype=torch.long)
     return TensorDataset(x, y)
 
 
 def rules_detect(events, label: str) -> bool:
+    """Do the rules flag this session? For a normal session, any hit counts (a false alarm)."""
     engine = RuleEngine()
     hits = [rid for ev in events for d in engine.inspect(ev) for rid in d.rule_ids]
     return RULE_FOR.get(label, "") in hits if label != "normal" else bool(hits)
 
 
 def main():
+    """Command line entry point: train, test, compare with the rules, save."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--train", type=int, default=16000)
     ap.add_argument("--test", type=int, default=4000)
@@ -46,12 +54,13 @@ def main():
     ap.add_argument("--out", default="models/session_lstm.pt")
     args = ap.parse_args()
 
-    torch.manual_seed(5)
+    torch.manual_seed(5)  # fixed start; the two simulator seeds below give different train and test sessions
     train_set, test_set = simulate.generate(args.train, seed=11), simulate.generate(args.test, seed=12345)
     train_dl = DataLoader(tensors(train_set), batch_size=128, shuffle=True)
     test_x = tensors(test_set)
 
     model = SessionLSTM()
+    # Standard training loop; the steps are explained in lstm/train.py
     opt = torch.optim.Adam(model.parameters(), lr=3e-3)
     loss_fn = nn.CrossEntropyLoss()
     for epoch in range(1, args.epochs + 1):
@@ -74,6 +83,7 @@ def main():
 
     per_class = {}
     for name in SESSION_LABELS:
+        # tp = found correctly, fp = wrongly flagged, fn = missed
         tp = sum(t == name and p == name for t, p in zip(truth, pred))
         fp = sum(t != name and p == name for t, p in zip(truth, pred))
         fn = sum(t == name and p != name for t, p in zip(truth, pred))
@@ -91,6 +101,7 @@ def main():
         idx = [i for i, t in enumerate(truth) if t == label]
         comparison[label] = {"model": sum(model_flags(i) for i in idx) / len(idx),
                              "rules": sum(rules_detect(test_set[i][0], label) for i in idx) / len(idx), "n": len(idx)}
+    # Low-and-slow: the average gap over the last 5 requests is above 4 s (the slowest band in simulate.py)
     slow = [i for i, (events, t) in enumerate(test_set) if t == "brute_force"
             and (events[-1].timestamp - events[-6].timestamp).total_seconds() / 5 > 4.0]
     comparison["low_and_slow_brute_force"] = {

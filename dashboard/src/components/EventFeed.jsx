@@ -1,13 +1,17 @@
-﻿import { Table, TableBody, TableCell, TableRow } from '@/components/ui/table'
+﻿/* Overview panel: the requests the backend saw, newest first, each with its verdict.
+   `events` is App's list (GET /api/events, then live 'event' messages). `connected` is the WebSocket state. */
+import { Table, TableBody, TableCell, TableRow } from '@/components/ui/table'
 import { ATTACK_LABEL, time } from '../api'
 import { Empty, Panel } from './ui'
 
+// clean = nothing found, threat = detected, blocked = stopped by the simulated firewall.
 const VERDICT = {
   clean: 'text-dim',
   threat: 'text-sev-critical',
   blocked: 'text-ok',
 }
 
+/** The live list, with a Live / Reconnecting indicator. */
 export default function EventFeed({ events, connected }) {
   return (
     <Panel
@@ -25,6 +29,7 @@ export default function EventFeed({ events, connected }) {
         <div className="-mx-3 max-h-[420px] overflow-auto">
           <Table className="text-xs">
             <TableBody>
+              {/* Draw 120 rows at most, to stay fast. Only a threat in the top three rows lights up. */}
               {events.slice(0, 120).map((e, i) => (
                 <TableRow key={`${e.timestamp}-${i}`} className={e.verdict === 'threat' && i < 3 ? 'flash' : ''}>
                   <TableCell className="text-dim tabular-nums">{time(e.timestamp)}</TableCell>
@@ -47,6 +52,7 @@ export default function EventFeed({ events, connected }) {
   )
 }
 
+/** Make a URL-encoded payload readable. Attack strings can be malformed: then show them as they are. */
 function decodeSafe(s) {
   try {
     return decodeURIComponent(s.replace(/\+/g, ' '))

@@ -1,8 +1,10 @@
+{#- One product (app.py: product): drawing, name and price. -#}
 {% extends "base.html" %}
 {% from "art.html" import art %}
 {% block title %}{{ name }} | NeoMart{% endblock %}
 {% block main %}
 <div class="one">
+  {#- p1 to p5 pick the tile color defined in base.html #}
   <div class="pic p{{ pid }}">{{ art(pid) }}</div>
   <div>
     <h1>{{ name }}</h1>
